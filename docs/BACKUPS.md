@@ -26,6 +26,8 @@ custom image — `restic` + `rclone`, scheduled by `supercronic`. Each night it:
      (custom format → `ente_db.dump`). No Docker socket needed.
    - **Vaultwarden** — SQLite online `.backup` → `vaultwarden.sqlite`.
    - **Pocket ID** — SQLite online `.backup` → `pocket-id.sqlite`.
+   - **New API** (the AI gateway: members' accounts and keys) — SQLite online
+     `.backup` → `new-api.sqlite`.
 2. **Runs `restic backup` as two tagged snapshot streams** (same repo,
    separate retention — see [Schedule & retention](#schedule--retention)):
    - **`data` stream** — `/staging` (the fresh, consistent DB dumps), `/data`

@@ -1,0 +1,14 @@
+# New API, the AI gateway: members sign in to make keys for apps they run. docs/AI_GATEWAY.md.
+# New API keeps its OIDC settings in its own database, not .env: setup.sh copies them in after it
+# has wired the id and secret below.
+CLIENT_ID=coralstack-new-api
+CLIENT_NAME="AI gateway (New API)"
+CALLBACK_URLS=https://ai-gateway.${BASE_DOMAIN}/oauth/oidc
+# Verified with PKCE off (2026-11-29).
+PKCE=false
+ALLOWED_GROUPS=members
+GROUP_RESTRICTED=true
+REQUIRES_SERVICE=new-api
+TARGET_ENV=services/new-api/.env
+ID_KEY=NEW_API_OIDC_CLIENT_ID
+SECRET_KEY=NEW_API_OIDC_CLIENT_SECRET

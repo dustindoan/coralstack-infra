@@ -69,6 +69,9 @@ else
 	warn "No /data/pocket-id/*.db found — skipping Pocket ID (not deployed, or using Postgres?)"
 fi
 
+# New API (the AI gateway) — members' accounts and keys, and its usage log.
+sqlite_backup /data/new-api/new-api.db "$DB_DIR/new-api.sqlite" "New API"
+
 # Uptime Kuma — the monitor set, notification channels and status page live
 # ONLY in this database. There is no config-as-code path for any of it (see
 # docs/MONITORING.md), so it is hand-built configuration with no other source

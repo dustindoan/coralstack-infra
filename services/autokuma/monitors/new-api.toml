@@ -1,0 +1,9 @@
+type = "http"
+# The id from ntfy.toml.template's FILENAME, not its display name.
+notification_name_list = ["ntfy"]
+name = "AI gateway (New API)"
+# Its status route. The container's own healthcheck also checks the body says "success":true.
+url = "http://new-api:3000/api/status"
+interval = 60
+max_retries = 2
+accepted_statuscodes = ["200-299"]

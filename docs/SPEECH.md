@@ -1,48 +1,25 @@
 # Speech-to-text: `verbatim` on the NUC, behind the AI gateway
 
-> **Status (2026-11-29): specced, not built.** Nothing is deployed and no repo exists yet.
+> **Status (2026-11-30): built, not yet deployed.**
+> - `verbatim` is public, tagged `v0.1.0`: <https://github.com/dustindoan/verbatim>.
+> - `services/verbatim/`, its gateway route and its monitor are in this repo. The gateway itself is
+>   in [AI_GATEWAY.md](AI_GATEWAY.md).
+> - Tested on Dustin's Mac: `verbatim` built from the tag, behind a real New API that `setup.sh`'s
+>   step configured. A clip sent the way Open WebUI sends one, and a live session, both came back
+>   right. Not tested: Open WebUI itself, or anything on the box.
 >
 > **Agreed with Dustin:**
-> - **2026-11-27:**
->   - images built on the box, as Coral's others are;
->   - the NUC measurement ([results](#measured-on-the-nuc-2026-11-27)): six people talking
->     without pause get settled words within 1.8 s at the median, and nothing else on the box
->     notices;
->   - trying Parakeet v3;
->   - moving Open WebUI's dictation onto it.
+> - **2026-11-27:** images built on the box, as Coral's others are; moving Open WebUI's dictation
+>   onto it.
 > - **2026-11-28:** Parakeet v2.
-> - **2026-11-29:**
->   - **live dictation stays:** text while you talk, not only after;
->   - the service is **its own project, `verbatim`**, built to sit behind a gateway. That name
->     replaces `coralstack-speech`;
->   - callers reach it **through New API at `ai-gateway.{BASE_DOMAIN}`**, with keys that members
->     make under their own Coral account (see [AI_GATEWAY.md](AI_GATEWAY.md)). So `verbatim` is
->     internal only, and the `speech.` name agreed on the 27th is dropped;
->   - Open WebUI reaches it through the gateway too;
->   - the repo `dustindoan/verbatim` was created that day, private and empty but for its README.
->
-> **A spike on 2026-11-29** ran LocalAI and New API on Dustin's Mac
-> ([what it found](#why-build-verbatim-rather-than-run-localai-or-speaches)).
->
-> **`verbatim` was measured on the NUC on 2026-11-30**, and it settles words too slowly from three
-> talkers on. That spike's write-up is in `verbatim`'s `spikes/nuc-capacity/`.
->
-> | Talking at once | Settled after a pause, p50 / p95 | The 27th's simpler loop |
-> | --- | --- | --- |
-> | 1 | 3.1 / 6.8 s | 1.1 / 1.7 s |
-> | 2 | 3.7 / 6.7 s | 1.5 / 2.1 s |
-> | 3 | 7.1 / 10.0 s | 1.5 / 2.6 s |
-> | 6 | 12.8 / 16.1 s | 1.8 / 3.2 s |
->
-> - **Why:** settling by agreement needs two hearings past a pause, where the simpler loop needed
->   one. On two cores, hearings get scarce under load, and items run to the 15 s limit.
-> - **The CPU isn't the limit:** never more than 2.2 of the 3 cores.
-> - **Neighbours:** unaffected at six talkers.
-> - **Tried the same day:** one final hearing per item, cut at the pause.
->   - The text was as close to whole-clip hearing as before.
->   - But in one recording the dictated health number lost "seven four". Parakeet wrote nothing for
->     that short phrase in the window the final hearing heard, though earlier hearings had heard it.
->   - So it isn't merged. **How to settle is still to decide.**
+> - **2026-11-29:** live dictation stays; `verbatim` is its own project behind a gateway; callers use
+>   `ai-gateway.{BASE_DOMAIN}` with keys a *member* makes; Open WebUI goes through it too.
+> - **2026-11-30:**
+>   - `verbatim` settles an item with one hearing, as the dictation spike did ("option A");
+>   - the NUC serves **one person at a time, as a trial host**, not production;
+>   - `verbatim` is kept after a fair test against RealtimeSTT
+>     ([below](#realtimestt-tested-2026-11-30));
+>   - dictation moves to the gateway now, and chat later, as its own change.
 
 ## What and why
 
@@ -91,53 +68,16 @@ Open WebUI ─────────────(the open-webui key)───�
 
 ## `verbatim`: what callers get (the contract)
 
-**Words as heard. English. No audio kept.** No speakers, translation or word timestamps for now.
-`verbatim` is generic: nothing in it is Coral's.
-
-**From 2026-11-29, `verbatim`'s own README is the contract,** and it adds error codes,
-configuration and tests. This section is a copy while that repo is private. When the repo goes
-public, it becomes a link.
-
-### A whole clip
-
-`POST /v1/audio/transcriptions`, OpenAI's route and shape.
-
-- **Request:** multipart, with `file` (WAV, WebM, Ogg, M4A or MP3) and `model`. `language` is
-  optional and only `en` is accepted. `response_format` is `json` (the default) or `text`.
-- **Response:** `{"text": "…"}`.
-- **Limits:** 25 MB per file (OpenAI's own limit) and 10 minutes of audio. A clip longer than about
-  30 s is cut at pauses (Silero VAD) and heard piece by piece.
-
-`GET /v1/models` lists the one model, `parakeet-tdt-0.6b-v2`. A request naming any other model gets
-a 400.
-
-### Live
-
-`/v1/realtime?intent=transcription`, modelled on OpenAI's Realtime transcription session. It accepts
-and checks `model` in the query, because a gateway routes on it. It uses OpenAI's event names
-wherever the meaning is the same, and adds **one event of its own** where it isn't. Field parity is
-to be checked against OpenAI's API reference when the README is written.
-
-| Direction | Event | Meaning |
-| --- | --- | --- |
-| → client | `session.created` | the effective settings |
-| ← client | `session.update` | optional: `audio.input.format` `{type: "audio/pcm", rate: 24000 \| 16000}`, `transcription.language: "en"`. Turn detection is always the service's own. |
-| ← client | `input_audio_buffer.append` | `audio`: base64 PCM16, little-endian, mono, at the session's rate (24 kHz by default, as OpenAI's; 16 kHz is Parakeet's own and saves a third of the upload) |
-| ← client | `input_audio_buffer.commit` | "I've stopped": settle everything heard so far now (the mic button released) |
-| ← client | `input_audio_buffer.clear` | drop unsettled audio |
-| → client | `input_audio_buffer.speech_started` / `speech_stopped` / `committed` | as OpenAI's, each with its `item_id` |
-| → client | **`conversation.item.input_audio_transcription.interim`** | **the extension:** `{item_id, transcript}`, the whole item's text so far. **It may still change.** Each one replaces the last. |
-| → client | `conversation.item.input_audio_transcription.completed` | `{item_id, content_index: 0, transcript}`: the item's settled text, which replaces its interim |
-| → client | `error` | `{error: {type, code, message}}`, e.g. `server_busy` at connect, `session_expired` |
-
-**No `…transcription.delta` events.** OpenAI's deltas only append, but interim text here can change
-("Quinn" becomes "Qwen" once "three" is heard), so it needs an event of its own. A client written
-for OpenAI ignores the extension and still gets every `completed`.
+**Words as heard. English. No audio kept.** `verbatim`'s own README is the contract: the routes, the
+events, the limits and the error codes. In short:
+- **A whole clip:** `POST /v1/audio/transcriptions`, OpenAI's route and shape.
+- **Live:** `/v1/realtime?intent=transcription&model=parakeet-tdt-0.6b-v2`, modelled on OpenAI's
+  Realtime transcription session, plus one event of its own: `…transcription.interim`, the item's
+  text so far, which may still change.
 
 **A session is one connection.** Its audio lives only in memory, and only until its words settle.
 Closing the connection drops all of it, **including a close without a close frame**: New API drops
-the upstream socket that way when its client hangs up. The session ends after 60 s without audio,
-or 30 minutes in all.
+the upstream socket that way when its client hangs up.
 
 ### Built to sit behind a gateway
 
@@ -183,9 +123,13 @@ Priority among the service's own work is finals first, then whole clips, then in
 an interim is skipped, not queued, so everyone's grey text updates less often and nobody falls
 behind.
 
-**Capacity, measured:** six people talking without pause at once. In real dictation, with its
-pauses to think, that's more than a clinic's handful. The service refuses a seventh live session
-with `server_busy` until a larger number is measured.
+**Capacity, measured on 2026-11-30** (`verbatim`'s `spikes/nuc-capacity/`):
+- **One talker:** final text 1.5 / 2.4 s after the voice stops (p50 / p95), grey text every 0.7 s,
+  1.3 cores, 1.3 GB.
+- **Two talkers:** 1.9 / 2.7 s, and 2.2 cores.
+
+The service refuses a third live session with `server_busy`. Those numbers are from synthetic
+speech. The NUC serves one person at a time as a trial host, so nothing above two was run.
 
 New API runs on the same VM. It's a Go process that only relays, and it wasn't part of the NUC
 measurement.
@@ -198,15 +142,16 @@ measurement.
     pinned tag: `build: https://github.com/dustindoan/verbatim.git#v0.1.0`, image
     `coralstack/verbatim`.
   - `setup.sh` already builds with `--build` and `BUILDX_NO_DEFAULT_ATTESTATIONS=1`.
-  - **The repo has to be public by the first deploy,** as Coral is, or the box needs a read key. A
-    community deploying Coral needs it public too.
+  - The repo is public, as Coral is, so any box can build it without a key.
   - **Bumping the tag in Coral is a hand edit.** Renovate can't see a git build context. It
     watches the module's own dependencies in the module's repo.
 - **The model's weights are baked into the image at build time,** from a pinned Hugging Face
   revision with its sha256 checked.
   - A start needs no network, every box runs the same bytes, and the revision is a reviewed change.
-  - The image is 1.7 GB as built on 2026-11-29: 663 MB of weights, plus PyAV's FFmpeg and
-    onnxruntime. It fits the 16 GB free, but it is the biggest image on the box.
+  - About 1 GB unpacked, of which 633 MB is weights. Docker shows 1.7 GB, because it counts the
+    compressed copy too. Measured on the box on 2026-11-30.
+  - **The first build needs the network** and takes several minutes. Later runs rebuild from cache,
+    but still ask GitHub what the tag points to, so `setup.sh` needs GitHub to be reachable.
 - **The container:**
   - `services/verbatim/`, container name `verbatim`.
   - No published ports; on the `coralstack` network only.
@@ -215,28 +160,38 @@ measurement.
     whose index is at the end of the file, so no audio is ever written to disk.
 - **Not reached through Caddy.** No site, no name, no certificate. New API reaches it at
   `http://verbatim:8000`.
-- **Its key:** `setup.sh` generates `VERBATIM_API_KEY` into `services/verbatim/.env` and
-  `services/new-api/.env`. From there it becomes the gateway's verbatim channel (see
-  [AI_GATEWAY.md](AI_GATEWAY.md#model-routes-channels)).
+- **Its key:** `setup.sh` generates `VERBATIM_API_KEY` into `services/verbatim/.env`, and gives it to
+  New API as the verbatim route (see [AI_GATEWAY.md](AI_GATEWAY.md#model-routes-channels)).
 - **Monitoring:**
   - A Docker healthcheck on `/healthz`, written in Python because slim images have no curl.
   - An AutoKuma monitor on `http://verbatim:8000/healthz` over the internal network. AutoKuma
     creates monitors without alerts, so the ntfy channel is attached by hand.
 
-### Open WebUI's dictation
+### Turning on dictation
 
-Point it at the gateway, as agreed (see [AI_GATEWAY.md](AI_GATEWAY.md#open-webui)):
-- `AUDIO_STT_ENGINE=openai`;
-- `AUDIO_STT_OPENAI_API_BASE_URL=http://new-api:3000/v1`, with the `open-webui` key and the model
-  `parakeet-tdt-0.6b-v2`.
+**One step by hand, once.** Open WebUI 0.12 writes its audio settings into its own database on first
+start and reads them from there after that, so an environment variable is ignored without an error.
+On 2026-11-30 the box's database already held them, with the engine empty (its built-in Whisper).
+Coral doesn't write to another app's database, so these four are set in the speech-to-text part
+of **Admin Settings → Audio**, after `setup.sh` has run:
 
-Today Open WebUI falls back to its built-in Whisper base, also on the NUC's CPU, and in the spike
-Whisper base dropped two-thirds of a 33 s clip.
+| Field | Value |
+| --- | --- |
+| Engine | OpenAI |
+| API base URL | `http://new-api:3000/v1` |
+| API key | `AI_GATEWAY_KEY` in `services/open-webui/.env` |
+| Model | `parakeet-tdt-0.6b-v2` |
+
+- **`AI_GATEWAY_KEY`** is made by `setup.sh` in New API, under the admin account, as `open-webui`. It
+  can call this model and nothing else (*tested*: a chat model is refused).
+- **`WHISPER_LANGUAGE: en`** is the one setting that does come from the environment. Without it, a
+  browser set to `en-US` gets a refused first request before Open WebUI retries without a language.
+- **To undo:** set the engine back to Whisper (Local). Chat isn't affected.
 
 **Open WebUI keeps every clip it transcribes,** with its transcript, in
-`/app/backend/data/cache/audio/transcriptions`. That folder is backed up offsite. Mount a `tmpfs`
-over it in the same change. As the compose file already warns for its other settings, confirm both
-in Admin Settings → Audio after deploying.
+`/app/backend/data/cache/audio/transcriptions`, under the folder that is backed up offsite. A `tmpfs`
+is mounted over it, so they go when the container restarts. On 2026-11-30 the folder didn't exist:
+nobody had dictated. A full `tmpfs` (256 MB) fails dictation until the container restarts.
 
 ## The model
 
@@ -265,46 +220,41 @@ already". v3 stays a one-line switch for when a language other than English is n
 
 ## How live settles words
 
-This is the service's own business and can change without any client changing. It is sketched here
-because it decides the cost.
+This is the service's own business and can change without any client changing. `verbatim`'s
+`spikes/seams/` and `spikes/nuc-capacity/` hold the measurements.
 
-1. **Silero VAD** (shipped with onnx-asr, about a millisecond per 32 ms frame) marks speech and
-   silence as audio arrives. It replaces the spike page's loudness gate.
-2. **While someone talks,** the service re-hears the current window every *hop*: the audio since the
-   last cut, plus 0.3 s before it. It sends the result as `interim`. The hop is 0.6 s: measured on
-   the NUC, under load the service skips interims and slows itself.
-3. **Words settle** when two hearings in a row agree on them: the longest common prefix ("local
-   agreement", as in whisper_streaming).
-4. **A cut happens at a pause only if the words before the pause have already settled on hearings
-   that included audio after it.**
-   - So a phrase that spans a short pause is heard whole before it's split. That is the fix for
-     "Quinn" + "three".
-   - A long pause (about 1 s), a `commit`, or a window of 15 s (as measured) forces a cut.
-   - A forced cut falls at the end of the last settled word, by its token timestamp.
-5. **At a cut,** the settled words become `completed`, their audio is dropped from memory, and a new
-   item starts with whatever follows.
+1. **Silero VAD** marks speech and silence as audio arrives.
+2. **While someone talks,** the service re-hears the item so far every 0.6 s and sends it as
+   `interim`. Under load it skips interims and slows itself.
+3. **A pause cuts the item:** 0.4 s, or 0.16 s once the item has run 8 s. An item with under 0.2 s of
+   speech is dropped.
+4. **The item is heard once more, alone,** from 0.3 s before it to the end of the silence, and that is
+   `completed`. Nothing around it is included.
+5. **An item that runs 15 s is cut** in its quietest moment, with 2 s of context before and 1 s after.
 
-**Why step 4 matters, shown on 2026-11-29.** LocalAI with the same v2 cuts at every 500 ms pause
-and hears each piece alone. On Dustin's 61 s clip that turned:
-- "it is maybe 10 degrees" into "it is named / Maybe 10 degrees";
-- "quite nice outside" into "And quite / Nice outside";
-- "go for a bit of a run" into "go for / bit of a run".
+**Why alone.** Adding context around a pause made Parakeet drop "seven four" from a dictated number.
+Heard alone, the number survived.
 
-The ums came back in the short pieces, which v2 leaves out when it hears the whole phrase.
+**Rejected, 2026-11-30:**
+- **Settling by agreement of two hearings:** too slow on the NUC from three talkers.
+- **One final hearing with context on both sides:** lost digits, as above.
+
+**Cutting still has a cost, shown on 2026-11-29.** LocalAI with the same v2 cuts at every 500 ms pause
+and hears each piece alone. On Dustin's 61 s clip that turned "quite nice outside" into "And quite /
+Nice outside". `verbatim` shares the idea, with a shorter pause only when the item is long.
 
 ## Modules
 
 | Module | Its one concern | Owns | Calls | Exposes |
 | --- | --- | --- | --- | --- |
-| **`verbatim`** (repo `dustindoan/verbatim`, created 2026-11-29; private until reviewed, public before the first deploy) | Hearing speech and returning the words as heard | The model and its pinned revision; finding pauses and settling words; its key and its global limits; its image | Nothing at run time (the weights are in the image) | `POST /v1/audio/transcriptions`, `GET /v1/models`, `WS /v1/realtime?intent=transcription`, `GET /healthz`; a Dockerfile Coral builds |
+| **`verbatim`** (repo `dustindoan/verbatim`, public, `v0.1.0`) | Hearing speech and returning the words as heard | The model and its pinned revision; finding pauses and settling words; its key and its global limits; its image | Nothing at run time (the weights are in the image) | `POST /v1/audio/transcriptions`, `GET /v1/models`, `WS /v1/realtime?intent=transcription`, `GET /healthz`; a Dockerfile Coral builds |
 | **New API** (third-party, run by Coral; see [AI_GATEWAY.md](AI_GATEWAY.md)) | Members' keys, and routing to the model servers | Members' accounts and keys; its channels; its SQLite | `verbatim` and oMLX, with their keys | `https://ai-gateway.{BASE_DOMAIN}`: console, `/v1/*` |
 | **Coral** (this repo) | Running both on the NUC | `services/verbatim/` (the build pinned to a tag, CPU and memory caps); `services/new-api/`; `VERBATIM_API_KEY` from `setup.sh`; Caddy's `ai-gateway.` site; the Pocket ID client; Open WebUI's dictation settings and its `tmpfs`; the Kuma monitors; this doc and [AI_GATEWAY.md](AI_GATEWAY.md) | `verbatim`'s repo, at build time | `https://ai-gateway.{BASE_DOMAIN}` |
 | *Perennial's model-relay, web-chat, assistant-ui* (theirs; not built here) | Relaying for signed-in people, and the mic button | Their side of the stream; who is asking; Dustin's New API key | `ai-gateway.{BASE_DOMAIN}` | — |
 
 `verbatim` is Python, as the spike is: onnx-asr is a Python library. Its server is Starlette on
-uvicorn, for native WebSockets, with inference in a thread pool (onnxruntime releases the GIL). As
-built on 2026-11-29 it is 1,253 lines, plus 52 for fetching the weights at build time: under the
-1,500-line line.
+uvicorn, for native WebSockets, with inference in a thread pool (onnxruntime releases the GIL). It is
+1,259 lines, under the 1,500-line line.
 
 ## Why build `verbatim` rather than run LocalAI or Speaches
 
@@ -333,6 +283,30 @@ recordings and a synthetic clip with a health number, "Qwen three" and two drug 
 - **Speed wasn't measurable.** The Mac ran at a load of 25 to 38 on 10 cores, with an arm64 engine,
   not the NUC's x86 one. LocalAI's own figure for streaming decode is 3.8× real time at 8 threads
   on a 20-core x86 host, which leaves little room on the NUC's two cores.
+
+### RealtimeSTT (tested 2026-11-30)
+
+[RealtimeSTT](https://github.com/KoljaB/RealtimeSTT) 1.2.0 (Apache-2.0) hears in two passes on a CPU:
+a streaming model for grey text, Parakeet v2 for the final. It was measured against `verbatim` on the
+NUC, and on Dustin's recordings on the Mac (`verbatim`'s `spikes/realtimestt/`, rerun of
+2026-11-30; the first run's figures were wrong).
+
+| | RealtimeSTT, best setup | `verbatim` |
+| --- | --- | --- |
+| Final text, p50 / p95 | 1.8 / 2.6 s | 1.7 / 2.0 s |
+| Last words first shown, p50 | 0.3 to 0.4 s | 1.6 to 1.8 s |
+| Cores, memory | 1.8 to 1.9, 2.2 GB | 1.3, 1.3 GB |
+| Words wrong on the recordings | 46, 48 | 46, 46 |
+| Dictated nine-digit number intact | 8 of 10 runs | 6 of 6 |
+
+- **Words tie.** Where it lost digits, the server had returned an empty final for a short piece.
+- **It isn't repeatable:** it times silence by the wall clock, so cuts vary from run to run.
+- **It isn't off-the-shelf here:** its server has its own protocol, no sign-in and no whole-clip route,
+  and its pause detector needs a setting the server doesn't expose.
+- **Limits of the test:** `verbatim` was tuned on the same recordings, so its 6 of 6 is one
+  repeatable outcome, and it's one number in one recording.
+- **Worth borrowing later:** its streaming grey text, over a second sooner, for about half a core and
+  1 GB. `sherpa-onnx` could feed `verbatim`'s interim events without changing how finals are cut.
 
 ### Speaches
 

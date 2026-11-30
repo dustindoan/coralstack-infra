@@ -2,7 +2,8 @@
 
 One door to Coral's models, and the place where a member makes a key for an app they run.
 
-**Status:** built, not yet deployed (2026-11-30). The speech route is built too.
+**Status:** deployed 2026-11-30, with the speech route. Not yet checked live: a member's sign-in, the
+zero-balance and slow-first-byte checks below.
 - `services/new-api/` and `setup.sh`'s New API step are on the `claude/ai-gateway` branch.
 - A spike on 2026-11-29 tested everything below marked *verified*. It ran New API on Dustin's Mac
   against a recording stub and LocalAI, with a temporary Pocket ID client deleted afterwards. Its
@@ -81,7 +82,7 @@ Browsers reach only the console, for signing in and managing keys.
   - Password sign-up is off.
   - Password *login* stays on, because the root account is the only one with a password. Members
     created through Pocket ID have none.
-  - Root's password is a Tier-2 secret in Vaultwarden. Root should also add New API's own passkey
+  - Root's password stays in `services/new-api/.env`. Root should also add New API's own passkey
     or 2FA (not tested).
 
 ---
@@ -168,9 +169,12 @@ makes a new key, and root sets up again.
     `setup.sh`, as Pocket ID's `1411` is.
   - **`.env`:** `setup.sh` generates `SESSION_SECRET`, `CRYPTO_SECRET` and
     `NEW_API_ROOT_PASSWORD`.
-    - Losing `CRYPTO_SECRET` loses what New API stores encrypted, so it and the root password are
-      Tier-2 secrets to copy into Vaultwarden.
-    - The backup's `/config` stream carries this `.env` too.
+    - They stay in that file. Nothing needs copying into Vaultwarden: the nightly backup's `/config`
+      stream carries it, with the database, so both are restored together.
+    - `CRYPTO_SECRET` signs (an HMAC) and encrypts nothing at rest (read in New API's source, rc.52).
+      Changing it invalidates cached entries and short-lived links, not stored data.
+    - Root's password can't be recovered from the database: if the `.env` is lost, restore it from the
+      backup.
 - **`setup.sh`'s New API step,** after `docker compose up` and before the Caddy reload, on every run:
   1. **Claim the first-run setup** if it hasn't been: root, self-use mode on.
   2. **Sign in as root, then set what differs:** `ServerAddress`, sign-up through Pocket ID only,
@@ -220,14 +224,12 @@ makes a new key, and root sets up again.
 
 1. **Pull on the box and run `./setup.sh`.** It generates the secrets, wires the Pocket ID client,
    starts New API, claims it, applies the settings, adds the oMLX route, and reloads Caddy.
-2. **Copy into Vaultwarden** `NEW_API_ROOT_PASSWORD` and `CRYPTO_SECRET` from
-   `services/new-api/.env`.
-3. **Check the certificate** for `ai-gateway.{BASE_DOMAIN}` in `docker compose logs caddy`. DNS-01
+2. **Check the certificate** for `ai-gateway.{BASE_DOMAIN}` in `docker compose logs caddy`. DNS-01
    can take minutes on this zone.
-4. **Sign in** at `https://ai-gateway.{BASE_DOMAIN}` with Pocket ID, and make a key.
-5. **Before relying on it, run the two checks above** (zero balance, slow first byte) against the
+3. **Sign in** at `https://ai-gateway.{BASE_DOMAIN}` with Pocket ID, and make a key.
+4. **Before relying on it, run the two checks above** (zero balance, slow first byte) against the
    live gateway, and an agent switch on the mini for the prefix cache.
-6. **Perennial switches** its model-relay to the gateway (below).
+5. **Perennial switches** its model-relay to the gateway (below).
 
 ## Open WebUI
 

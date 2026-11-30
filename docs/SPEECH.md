@@ -1,12 +1,14 @@
 # Speech-to-text: `verbatim` on the NUC, behind the AI gateway
 
-> **Status (2026-11-30): built, not yet deployed.**
-> - `verbatim` is public, tagged `v0.1.0`: <https://github.com/dustindoan/verbatim>.
+> **Status (2026-11-30): deployed** on the NUC. Open WebUI's dictation is still to be switched on by
+> hand ([below](#turning-on-dictation)).
+> - `verbatim` is public, tagged `v0.1.1`: <https://github.com/dustindoan/verbatim>.
 > - `services/verbatim/`, its gateway route and its monitor are in this repo. The gateway itself is
 >   in [AI_GATEWAY.md](AI_GATEWAY.md).
 > - Tested on Dustin's Mac: `verbatim` built from the tag, behind a real New API that `setup.sh`'s
 >   step configured. A clip sent the way Open WebUI sends one, and a live session, both came back
->   right. Not tested: Open WebUI itself, or anything on the box.
+>   right. On the box, 2026-11-30: a clip and a live session through the public address. Not tested:
+>   Open WebUI itself.
 >
 > **Agreed with Dustin:**
 > - **2026-11-27:** images built on the box, as Coral's others are; moving Open WebUI's dictation
@@ -139,7 +141,7 @@ measurement.
 - **Built on the box, as Coral's other images are.**
   - Admin-panel, backup, drift, smart, the music images and Caddy all use `build:` plus a
     `coralstack/<name>` tag, with no registry. Here the build context is `verbatim`'s repo at a
-    pinned tag: `build: https://github.com/dustindoan/verbatim.git#v0.1.0`, image
+    pinned tag: `build: https://github.com/dustindoan/verbatim.git#v0.1.1`, image
     `coralstack/verbatim`.
   - `setup.sh` already builds with `--build` and `BUILDX_NO_DEFAULT_ATTESTATIONS=1`.
   - The repo is public, as Coral is, so any box can build it without a key.
@@ -148,6 +150,9 @@ measurement.
 - **The model's weights are baked into the image at build time,** from a pinned Hugging Face
   revision with its sha256 checked.
   - A start needs no network, every box runs the same bytes, and the revision is a reviewed change.
+  - **It contacts nothing at run time.** onnxruntime sends usage telemetry to Microsoft unless told not
+    to, and v0.1.0 did, until the first deployment's traffic was watched. v0.1.1 switches it off, and
+    was measured at zero outside connections.
   - About 1 GB unpacked, of which 633 MB is weights. Docker shows 1.7 GB, because it counts the
     compressed copy too. Measured on the box on 2026-11-30.
   - **The first build needs the network** and takes several minutes. Later runs rebuild from cache,
@@ -247,7 +252,7 @@ Nice outside". `verbatim` shares the idea, with a shorter pause only when the it
 
 | Module | Its one concern | Owns | Calls | Exposes |
 | --- | --- | --- | --- | --- |
-| **`verbatim`** (repo `dustindoan/verbatim`, public, `v0.1.0`) | Hearing speech and returning the words as heard | The model and its pinned revision; finding pauses and settling words; its key and its global limits; its image | Nothing at run time (the weights are in the image) | `POST /v1/audio/transcriptions`, `GET /v1/models`, `WS /v1/realtime?intent=transcription`, `GET /healthz`; a Dockerfile Coral builds |
+| **`verbatim`** (repo `dustindoan/verbatim`, public, `v0.1.1`) | Hearing speech and returning the words as heard | The model and its pinned revision; finding pauses and settling words; its key and its global limits; its image | Nothing at run time (the weights are in the image) | `POST /v1/audio/transcriptions`, `GET /v1/models`, `WS /v1/realtime?intent=transcription`, `GET /healthz`; a Dockerfile Coral builds |
 | **New API** (third-party, run by Coral; see [AI_GATEWAY.md](AI_GATEWAY.md)) | Members' keys, and routing to the model servers | Members' accounts and keys; its channels; its SQLite | `verbatim` and oMLX, with their keys | `https://ai-gateway.{BASE_DOMAIN}`: console, `/v1/*` |
 | **Coral** (this repo) | Running both on the NUC | `services/verbatim/` (the build pinned to a tag, CPU and memory caps); `services/new-api/`; `VERBATIM_API_KEY` from `setup.sh`; Caddy's `ai-gateway.` site; the Pocket ID client; Open WebUI's dictation settings and its `tmpfs`; the Kuma monitors; this doc and [AI_GATEWAY.md](AI_GATEWAY.md) | `verbatim`'s repo, at build time | `https://ai-gateway.{BASE_DOMAIN}` |
 | *Perennial's model-relay, web-chat, assistant-ui* (theirs; not built here) | Relaying for signed-in people, and the mic button | Their side of the stream; who is asking; Dustin's New API key | `ai-gateway.{BASE_DOMAIN}` | — |

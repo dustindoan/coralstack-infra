@@ -12,6 +12,11 @@ services:
         required: false
     volumes:
       - ${DATA_PATH:?DATA_PATH must be set — run ./setup.sh}/open-webui:/app/backend/data
+    # Open WebUI keeps every clip it transcribes, with its transcript, in this folder, and /data is
+    # backed up offsite. In memory they go when the container restarts. If it ever fills, dictation
+    # fails until then; 256 MB is hours of compressed speech.
+    tmpfs:
+      - /app/backend/data/cache/audio/transcriptions:size=256m,mode=1777
     environment:
       # ─── Inference: oMLX on the Mac mini ──────────────────────────────────
       # The mini serves the primary model through oMLX, not Ollama, because
@@ -47,6 +52,13 @@ services:
       # like a setting that worked.
       ENABLE_TITLE_GENERATION: "false"
       ENABLE_TAGS_GENERATION: "false"
+      # Dictation: the language sent with a clip. Unlike the settings below, Open WebUI reads this one
+      # only from the environment. verbatim is English only; without this, a browser set to another
+      # locale costs a refused request before the retry.
+      WHISPER_LANGUAGE: en
+      # Dictation's engine, address and key are NOT set here. Open WebUI seeds its audio settings into
+      # its database on first start and reads them from there ever after, so an environment variable
+      # would be ignored without an error. They are set once in Admin Settings → Audio: docs/SPEECH.md.
       # Require login — members sign in via Pocket ID SSO.
       WEBUI_AUTH: "true"
       # Pocket ID OIDC. Login button appears once OAUTH_CLIENT_ID is set in .env.

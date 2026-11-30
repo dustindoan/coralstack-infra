@@ -174,11 +174,14 @@ measurement.
 
 ### Turning on dictation
 
-**One step by hand, once.** Open WebUI 0.12 writes its audio settings into its own database on first
-start and reads them from there after that, so an environment variable is ignored without an error.
-On 2026-11-30 the box's database already held them, with the engine empty (its built-in Whisper).
-Coral doesn't write to another app's database, so these four are set in the speech-to-text part
-of **Admin Settings → Audio**, after `setup.sh` has run:
+**A new box comes up with dictation on.** The compose file holds the settings as defaults, and
+`setup.sh` makes the gateway key before Open WebUI's first start, because Open WebUI 0.12 copies its
+settings from the environment into its own database then, and reads them from there ever after.
+
+**A box whose Open WebUI has already started: by hand, once.** Its database already holds its own
+values, so the environment is ignored without an error. Coral doesn't write to another app's
+database, so these four are set in the speech-to-text part of **Admin Settings → Audio**, after
+`setup.sh` has run. The same goes for changing them later:
 
 | Field | Value |
 | --- | --- |

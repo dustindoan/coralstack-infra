@@ -236,8 +236,9 @@ makes a new key, and root sets up again.
 **Dictation goes through the gateway now. Chat follows as its own change.** Open WebUI talks to oMLX
 directly until then.
 
-- **Dictation:** set in Open WebUI's admin page, once, with the key `setup.sh` makes. The fields are
-  in [SPEECH.md](SPEECH.md#turning-on-dictation). Its settings can't come from the environment.
+- **Dictation:** a new box starts with it on. A box that has already started needs it set once in
+  Open WebUI's admin page, with the key `setup.sh` makes
+  ([SPEECH.md](SPEECH.md#turning-on-dictation)).
 - **Chat, later:** it would put one key and one model list in one place. The cost: **if New API is
   down, Open WebUI's chat is down too.** Today it talks to oMLX directly. Open WebUI's connection
   settings live in its database as well, so that change is also made in its admin page. The way back

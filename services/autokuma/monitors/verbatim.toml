@@ -1,0 +1,9 @@
+type = "http"
+# The id from ntfy.toml.template's FILENAME, not its display name.
+notification_name_list = ["ntfy"]
+name = "Speech-to-text (verbatim)"
+# 200 only once the model has loaded and heard the built-in clip correctly.
+url = "http://verbatim:8000/healthz"
+interval = 60
+max_retries = 2
+accepted_statuscodes = ["200-299"]

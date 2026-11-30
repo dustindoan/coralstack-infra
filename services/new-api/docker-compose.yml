@@ -29,6 +29,9 @@ services:
       RELAY_TIMEOUT: "0"
       MAX_REQUEST_BODY_MB: "25"
       SESSION_COOKIE_SECURE: "true"
+      # Required with SECURE: the https origin whose browser sign-ins are trusted. Without it New API
+      # exits at start.
+      SESSION_COOKIE_TRUSTED_URL: https://ai-gateway.${BASE_DOMAIN:?BASE_DOMAIN must be set in .env}
       ERROR_LOG_ENABLED: "false"
       # TRUSTED_PROXIES is left at its default (private ranges): with no published port but the
       # loopback one, only containers on the coralstack network can reach it. See AI_GATEWAY.md.

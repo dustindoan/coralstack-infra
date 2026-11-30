@@ -195,6 +195,19 @@ ai.{$BASE_DOMAIN} {
 	reverse_proxy open-webui:8080
 }
 
+# ─── AI gateway (New API: members' keys, routes to the model servers) ────────
+# Members sign in here with Pocket ID to make keys for apps they run, and those
+# apps call /v1 here. See docs/AI_GATEWAY.md. The body cap keeps oversized
+# requests off New API; a whole audio clip (25 MB, OpenAI's limit) fits under it.
+# WebSockets (/v1/realtime) pass through as they are.
+ai-gateway.{$BASE_DOMAIN} {
+	import tls_cloudflare
+	request_body {
+		max_size 25MB
+	}
+	reverse_proxy new-api:3000
+}
+
 # ─── Uptime Kuma (monitoring + public status page) ───────────────────────────
 # Public status page + login-gated admin dashboard (Kuma's own auth). This is
 # the independent "is it actually down?" page members can check when a cached

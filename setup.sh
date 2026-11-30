@@ -119,6 +119,7 @@ mkdir -p \
 	"$DATA_PATH/portainer" \
 	"$DATA_PATH/ente/postgres" "$DATA_PATH/ente/museum-data" \
 	"$DATA_PATH/open-webui" \
+	"$DATA_PATH/new-api" \
 	"$DATA_PATH/uptime-kuma" \
 	"$DATA_PATH/backup/staging" "$DATA_PATH/backup/cache" \
 	"$BACKUP_REPO_PATH"
@@ -327,10 +328,14 @@ init_service_env smart
 init_service_env matrix
 init_service_env autokuma
 init_service_env drift
+init_service_env new-api
 
 fill_secret services/pocket-id/.env   ENCRYPTION_KEY      "$(gen_hex)"
 fill_secret services/vaultwarden/.env ADMIN_TOKEN         "$(gen_base64)"
 fill_secret services/open-webui/.env  WEBUI_SECRET_KEY      "$(gen_hex)"
+fill_secret services/new-api/.env     SESSION_SECRET        "$(gen_hex)"
+fill_secret services/new-api/.env     CRYPTO_SECRET         "$(gen_hex)"
+fill_secret services/new-api/.env     NEW_API_ROOT_PASSWORD "$(gen_hex)"
 
 # Homepage's committed config references {{HOMEPAGE_VAR_BASE_DOMAIN}} for the
 # member-facing links; keep it in sync with the root .env. The widget API keys
@@ -764,6 +769,114 @@ if [[ -n "$caddy_id_before" && -n "$caddy_id_after" && "$caddy_id_before" != "$c
 			&& docker compose restart autokuma >/dev/null 2>&1 || true
 		log "  Kuma and AutoKuma restarted"
 	fi
+fi
+
+# ─── New API (the AI gateway): first-run claim, settings, model routes ───────
+# New API keeps all of this in its own database, so it is applied here through
+# its admin API on 127.0.0.1:3010, on every run. Each setting is compared and
+# set only when it differs; the client secret, which New API won't read back,
+# is re-sent quietly. See docs/AI_GATEWAY.md.
+#
+# It runs BEFORE the Caddy reload below, because New API's first-run setup
+# creates the root account without asking who you are: on a box already
+# running Caddy, ai-gateway is not routed yet while that is claimed, and on a
+# new box its site has no certificate for its first minutes anyway.
+NEW_API="http://127.0.0.1:3010"
+
+reconcile_new_api() (              # subshell: the .env's vars stay local
+	# shellcheck disable=SC1091
+	set -a; source services/new-api/.env; set +a
+	for _ in $(seq 1 30); do
+		curl -sf -m 2 "$NEW_API/api/status" >/dev/null && break
+		sleep 2
+	done
+	if ! curl -sf -m 2 "$NEW_API/api/status" >/dev/null; then
+		warn "New API is not answering on $NEW_API: its settings and model routes were not applied."
+		return 0
+	fi
+	login="$(jq -n --arg p "$NEW_API_ROOT_PASSWORD" '{username:"root", password:$p}')"
+	if [[ "$(curl -sS -m 5 "$NEW_API/api/setup" | jq -r '.data.status')" != "true" ]]; then
+		if curl -sS -m 10 -H 'Content-Type: application/json' -d "$(jq --arg p "$NEW_API_ROOT_PASSWORD" \
+				'. + {confirmPassword:$p, SelfUseModeEnabled:true, DemoSiteEnabled:false}' <<<"$login")" \
+				"$NEW_API/api/setup" | jq -e '.success' >/dev/null; then
+			log "New API: claimed its first-run setup (the root password is NEW_API_ROOT_PASSWORD in services/new-api/.env)"
+		else
+			warn "New API: its first-run setup failed. Claim it by hand at https://ai-gateway.${BASE_DOMAIN} before anyone else can."
+			return 0
+		fi
+	fi
+	token="$(curl -sS -m 10 -H 'Content-Type: application/json' -d "$login" "$NEW_API/api/user/login" \
+		| jq -r '.data.access_token // empty')"
+	if [[ -z "$token" ]]; then
+		warn "New API: root could not sign in with NEW_API_ROOT_PASSWORD: its settings were not applied."
+		return 0
+	fi
+	na() {  # method path [json]
+		curl -sS -m 20 -X "$1" "$NEW_API$2" -H "Authorization: Bearer $token" -H 'New-Api-User: 1' \
+			-H 'Content-Type: application/json' ${3:+-d "$3"}
+	}
+	have="$(na GET /api/option/ | jq -c '[.data[]? | {(.key): .value}] | add // {}')"
+	option() {  # key value [quiet]: set it when it differs (always, quietly, for a secret)
+		if [[ -z "${3:-}" && "$(jq -r --arg k "$1" '.[$k] // empty' <<<"$have")" == "$2" ]]; then
+			return 0
+		fi
+		if na PUT /api/option/ "$(jq -n --arg k "$1" --arg v "$2" '{key:$k, value:$v}')" | jq -e '.success' >/dev/null; then
+			[[ -n "${3:-}" ]] || log "New API: set $1"
+		else
+			warn "New API: could not set $1"
+		fi
+	}
+	# Members only through Pocket ID, and never charged: see "Settings learned in the spike".
+	option ServerAddress "https://ai-gateway.${BASE_DOMAIN}"
+	option RegisterEnabled true
+	option PasswordRegisterEnabled false
+	option quota_setting.enable_free_model_pre_consume false
+	if [[ -n "${NEW_API_OIDC_CLIENT_ID:-}" && -n "${NEW_API_OIDC_CLIENT_SECRET:-}" ]]; then
+		option oidc.display_name "Coral (Pocket ID)"
+		option oidc.client_id "$NEW_API_OIDC_CLIENT_ID"
+		option oidc.client_secret "$NEW_API_OIDC_CLIENT_SECRET" quiet
+		option oidc.well_known "https://id.${BASE_DOMAIN}/.well-known/openid-configuration"
+		option oidc.authorization_endpoint "https://id.${BASE_DOMAIN}/authorize"
+		option oidc.token_endpoint "https://id.${BASE_DOMAIN}/api/oidc/token"
+		option oidc.user_info_endpoint "https://id.${BASE_DOMAIN}/api/oidc/userinfo"
+		option oidc.enabled true
+	else
+		warn "New API: no Pocket ID client is wired yet, so members can't sign in. It is wired once POCKET_ID_API_KEY is set and setup.sh is re-run."
+	fi
+
+	# The oMLX route: the mini's models, with the key Open WebUI already holds.
+	# The model list is read from oMLX itself, so a model added on the mini
+	# reaches the gateway on the next run.
+	# (`|| true`: -e and pipefail would otherwise end the whole run here when the mini is down.)
+	omlx_key="$(grep -E '^OMLX_API_KEY=' services/open-webui/.env 2>/dev/null | cut -d= -f2- || true)"
+	models="$(curl -sS -m 10 -H "Authorization: Bearer $omlx_key" "http://${MAC_MINI_IP:-}:8000/v1/models" 2>/dev/null \
+		| jq -r '[.data[]?.id] | join(",")' 2>/dev/null || true)"
+	if [[ -z "$omlx_key" || -z "$models" ]]; then
+		warn "New API: oMLX on ${MAC_MINI_IP:-the mini} gave no models (is it up, and is OMLX_API_KEY in services/open-webui/.env?): the chat route was not reconciled."
+		return 0
+	fi
+	route="$(jq -n --arg k "$omlx_key" --arg u "http://${MAC_MINI_IP}:8000" --arg m "$models" \
+		'{type:1, name:"oMLX", key:$k, base_url:$u, models:$m, group:"default"}')"
+	id="$(na GET '/api/channel/?p=0&page_size=100' | jq -r '(.data.items // .data // [])[] | select(.name=="oMLX") | .id' | head -1)"
+	if [[ -z "$id" ]]; then
+		if na POST /api/channel/ "$(jq -n --argjson c "$route" '{mode:"single", channel:$c}')" | jq -e '.success' >/dev/null; then
+			log "New API: added the oMLX route ($models)"
+		else
+			warn "New API: could not add the oMLX route"
+		fi
+	elif ! na PUT /api/channel/ "$(jq --argjson id "$id" '. + {id:$id}' <<<"$route")" | jq -e '.success' >/dev/null; then
+		warn "New API: could not update the oMLX route"
+	fi
+	# Free: a zero price for every routed model, keeping any other prices.
+	prices="$(jq -r '.ModelPrice // "{}"' <<<"$have")"
+	want="$(jq -c --arg m "$models" '. + ($m | split(",") | map({(.): 0}) | add)' <<<"$prices")"
+	if ! jq -e --argjson a "$want" '. == $a' <<<"$prices" >/dev/null 2>&1; then
+		option ModelPrice "$want"
+	fi
+)
+
+if grep -qE '^[[:space:]]*-[[:space:]]*services/new-api/' docker-compose.yml && [[ -f services/new-api/.env ]]; then
+	reconcile_new_api
 fi
 
 # Apply a changed Caddyfile. `up -d` only recreates Caddy when its image or

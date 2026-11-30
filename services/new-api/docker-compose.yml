@@ -1,0 +1,41 @@
+# The AI gateway: members sign in with Pocket ID and make their own keys for apps they run, and it
+# routes each request to the model server for the model named in it. See docs/AI_GATEWAY.md.
+services:
+  new-api:
+    # Pin a release and bump it by hand. Every release is a release candidate, so after a bump rerun
+    # the two checks in docs/AI_GATEWAY.md (zero balance, slow first byte).
+    image: calciumion/new-api:v1.0.0-rc.52
+    container_name: new-api
+    restart: unless-stopped
+    # No log files: by default it writes them under /data, which is backed up offsite. Its logs go
+    # to `docker logs` instead.
+    command: ["--log-dir="]
+    # Loopback only, for setup.sh to reach the admin API from the host, as Pocket ID's 1411 is.
+    # Members reach it through Caddy at ai-gateway.${BASE_DOMAIN}.
+    ports:
+      - "127.0.0.1:3010:3000"
+    env_file:
+      - path: .env
+        required: false
+    environment:
+      TZ: ${TZ:-America/Vancouver}
+      # Members' accounts and keys, and the usage log (no prompts, transcripts or audio: checked in
+      # the 2026-11-29 spike). Backed up by services/backup with SQLite's online backup.
+      SQLITE_PATH: /data/new-api.db
+      # A streamed reply that sends nothing for 5 minutes (the default) is cut AND reported as an
+      # empty success: a cold prefill on the mini can run that long. Match Perennial's 30 minutes.
+      STREAMING_TIMEOUT: "1800"
+      RELAY_RESPONSE_HEADER_TIMEOUT: "1800"
+      RELAY_TIMEOUT: "0"
+      MAX_REQUEST_BODY_MB: "25"
+      SESSION_COOKIE_SECURE: "true"
+      ERROR_LOG_ENABLED: "false"
+      # TRUSTED_PROXIES is left at its default (private ranges): with no published port but the
+      # loopback one, only containers on the coralstack network can reach it. See AI_GATEWAY.md.
+    volumes:
+      - ${DATA_PATH:?DATA_PATH must be set — run ./setup.sh}/new-api:/data
+    healthcheck:
+      test: ["CMD-SHELL", "wget -q -O - http://localhost:3000/api/status | grep -q '\"success\":true'"]
+      interval: 30s
+      timeout: 10s
+      retries: 3

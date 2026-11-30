@@ -5,7 +5,7 @@ services:
     # Built on the box from verbatim's own repo at a pinned tag. Renovate can't see a git build
     # context, so bumping the tag is a hand edit. The weights are fetched at build time, with their
     # checksums checked, so the first build takes several minutes and needs the network.
-    build: https://github.com/dustindoan/verbatim.git#v0.1.0
+    build: https://github.com/dustindoan/verbatim.git#v0.1.1
     image: coralstack/verbatim
     container_name: verbatim
     restart: unless-stopped

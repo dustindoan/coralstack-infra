@@ -847,9 +847,10 @@ reconcile_new_api() (              # subshell: the .env's vars stay local
 	# The oMLX route: the mini's models, with the key Open WebUI already holds.
 	# The model list is read from oMLX itself, so a model added on the mini
 	# reaches the gateway on the next run.
-	omlx_key="$(grep -E '^OMLX_API_KEY=' services/open-webui/.env 2>/dev/null | cut -d= -f2-)"
+	# (`|| true`: -e and pipefail would otherwise end the whole run here when the mini is down.)
+	omlx_key="$(grep -E '^OMLX_API_KEY=' services/open-webui/.env 2>/dev/null | cut -d= -f2- || true)"
 	models="$(curl -sS -m 10 -H "Authorization: Bearer $omlx_key" "http://${MAC_MINI_IP:-}:8000/v1/models" 2>/dev/null \
-		| jq -r '[.data[]?.id] | join(",")' 2>/dev/null)"
+		| jq -r '[.data[]?.id] | join(",")' 2>/dev/null || true)"
 	if [[ -z "$omlx_key" || -z "$models" ]]; then
 		warn "New API: oMLX on ${MAC_MINI_IP:-the mini} gave no models (is it up, and is OMLX_API_KEY in services/open-webui/.env?): the chat route was not reconciled."
 		return 0

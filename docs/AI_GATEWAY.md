@@ -2,7 +2,7 @@
 
 One door to Coral's models, and the place where a member makes a key for an app they run.
 
-**Status:** built, not yet deployed (2026-11-30).
+**Status:** built, not yet deployed (2026-11-30). The speech route is built too.
 - `services/new-api/` and `setup.sh`'s New API step are on the `claude/ai-gateway` branch.
 - A spike on 2026-11-29 tested everything below marked *verified*. It ran New API on Dustin's Mac
   against a recording stub and LocalAI, with a temporary Pocket ID client deleted afterwards. Its
@@ -48,7 +48,7 @@ prices and top-ups. Coral switches all of that off (see [Settings](#settings-lea
 | --- | --- | --- |
 | Perennial's model-relay | Dustin's own key, made in the console | chat and speech, at `https://ai-gateway.{BASE_DOMAIN}/v1` |
 | Any member's own app | that member's key | the same |
-| Open WebUI | a key owned by the gateway's admin account, named `open-webui` | chat and dictation, at `http://new-api:3000/v1` on the internal network |
+| Open WebUI | a key owned by the gateway's admin account, named `open-webui`, able to call the speech model only | dictation now, chat later, at `http://new-api:3000/v1` on the internal network |
 
 Browsers reach only the console, for signing in and managing keys.
 
@@ -123,7 +123,8 @@ Channels also live in New API's database, so `setup.sh` reconciles them on every
 - **oMLX:** built. Its model list is read from oMLX's own `/v1/models` each time, so a model added
   on the mini reaches the gateway on the next run, priced at zero. The key is the `OMLX_API_KEY`
   Open WebUI already holds.
-- **verbatim:** comes with `services/verbatim/`, in the next change.
+- **verbatim:** built, when the box runs `services/verbatim/`. Its key comes from
+  `services/verbatim/.env`; its model name is fixed by `verbatim`'s contract.
 
 **What passes through, verified against a stub that recorded every byte:**
 - **Chat:** the forwarded JSON had the same content, streamed or not. In one case the order of
@@ -174,7 +175,9 @@ makes a new key, and root sets up again.
   1. **Claim the first-run setup** if it hasn't been: root, self-use mode on.
   2. **Sign in as root, then set what differs:** `ServerAddress`, sign-up through Pocket ID only,
      pre-consume for free models off, and the seven `oidc.*` settings.
-  3. **Reconcile the oMLX route,** and price its models at zero.
+  3. **Reconcile the oMLX and verbatim routes,** and price their models at zero. If oMLX is down it
+     warns and carries on, so the speech route and the rest still happen.
+  4. **Make Open WebUI's dictation key,** once, into `services/open-webui/.env` (see [SPEECH.md](SPEECH.md#turning-on-dictation)).
 - **Caddy:**
   - A new site, `ai-gateway.{BASE_DOMAIN}`, with `import tls_cloudflare`,
     `request_body { max_size 25MB }` and `reverse_proxy new-api:3000`. The body cap keeps oversized
@@ -228,27 +231,15 @@ makes a new key, and root sets up again.
 
 ## Open WebUI
 
-**Through the gateway, for chat and dictation** (agreed 2026-11-29). This is the next change, with
-`services/verbatim/`: Open WebUI talks to oMLX directly until then.
+**Dictation goes through the gateway now. Chat follows as its own change.** Open WebUI talks to oMLX
+directly until then.
 
-- `OPENAI_API_BASE_URL=http://new-api:3000/v1` with the `open-webui` key.
-- `AUDIO_STT_ENGINE=openai`, with `AUDIO_STT_OPENAI_API_BASE_URL` set to the same URL and the same
-  key, and the model `parakeet-tdt-0.6b-v2`.
-
-What that buys:
-- **verbatim has exactly one caller and one key.** That's the simplest contract it can have.
-- **The oMLX key is held in one place.** Adding or swapping a model is one change.
-
-The cost: **if New API is down, Open WebUI's chat is down too.** Today it talks to oMLX directly.
-New API is already in Perennial's path, and Kuma watches it. The way back is to point
-`OPENAI_API_BASE_URL` at oMLX again, so `OMLX_API_KEY` stays in Open WebUI's `.env`.
-
-**Either way, Open WebUI keeps every clip it transcribes,** in
-`/app/backend/data/cache/audio/transcriptions`, which is backed up offsite. Mount a `tmpfs` over
-that folder in the same change.
-
-As the compose file already warns for its other settings, confirm the result in Admin Settings
-after deploying.
+- **Dictation:** set in Open WebUI's admin page, once, with the key `setup.sh` makes. The fields are
+  in [SPEECH.md](SPEECH.md#turning-on-dictation). Its settings can't come from the environment.
+- **Chat, later:** it would put one key and one model list in one place. The cost: **if New API is
+  down, Open WebUI's chat is down too.** Today it talks to oMLX directly. Open WebUI's connection
+  settings live in its database as well, so that change is also made in its admin page. The way back
+  is to point it at oMLX again.
 
 ## Perennial
 

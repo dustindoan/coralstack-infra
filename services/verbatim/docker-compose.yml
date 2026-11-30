@@ -1,0 +1,25 @@
+# Speech-to-text: verbatim, Parakeet v2 on the NUC's CPU. Reached only through the AI gateway
+# (New API), on the coralstack network. See docs/SPEECH.md; the contract is in verbatim's README.
+services:
+  verbatim:
+    # Built on the box from verbatim's own repo at a pinned tag. Renovate can't see a git build
+    # context, so bumping the tag is a hand edit. The weights are fetched at build time, with their
+    # checksums checked, so the first build takes several minutes and needs the network.
+    build: https://github.com/dustindoan/verbatim.git#v0.1.0
+    image: coralstack/verbatim
+    container_name: verbatim
+    restart: unless-stopped
+    env_file:
+      - path: .env
+        required: false
+    environment:
+      TZ: ${TZ:-America/Vancouver}
+    # No ports and no Caddy site. It holds no state: no volumes, nothing to back up. Audio is only
+    # ever in memory, so a read-only root is enough, with no tmpfs.
+    read_only: true
+    security_opt:
+      - no-new-privileges:true
+    # Protects Atoll, which shares the NUC's four threads. Measured 2026-11-30: one talker uses 1.3
+    # cores and 1.3 GB.
+    cpus: 3
+    mem_limit: 3g

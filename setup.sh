@@ -329,6 +329,7 @@ init_service_env matrix
 init_service_env autokuma
 init_service_env drift
 init_service_env new-api
+init_service_env verbatim
 
 fill_secret services/pocket-id/.env   ENCRYPTION_KEY      "$(gen_hex)"
 fill_secret services/vaultwarden/.env ADMIN_TOKEN         "$(gen_base64)"
@@ -336,6 +337,7 @@ fill_secret services/open-webui/.env  WEBUI_SECRET_KEY      "$(gen_hex)"
 fill_secret services/new-api/.env     SESSION_SECRET        "$(gen_hex)"
 fill_secret services/new-api/.env     CRYPTO_SECRET         "$(gen_hex)"
 fill_secret services/new-api/.env     NEW_API_ROOT_PASSWORD "$(gen_hex)"
+fill_secret services/verbatim/.env    VERBATIM_API_KEY      "$(gen_hex)"
 
 # Homepage's committed config references {{HOMEPAGE_VAR_BASE_DOMAIN}} for the
 # member-facing links; keep it in sync with the root .env. The widget API keys
@@ -844,34 +846,74 @@ reconcile_new_api() (              # subshell: the .env's vars stay local
 		warn "New API: no Pocket ID client is wired yet, so members can't sign in. It is wired once POCKET_ID_API_KEY is set and setup.sh is re-run."
 	fi
 
-	# The oMLX route: the mini's models, with the key Open WebUI already holds.
-	# The model list is read from oMLX itself, so a model added on the mini
-	# reaches the gateway on the next run.
+	# Routes to the model servers: add each one, or put it right when it exists.
+	channels="$(na GET '/api/channel/?p=0&page_size=100' | jq -c '.data.items // .data // []')"
+	routed=""
+	route() {  # name key base_url models(comma-separated)
+		local body id
+		body="$(jq -n --arg n "$1" --arg k "$2" --arg u "$3" --arg m "$4" \
+			'{type:1, name:$n, key:$k, base_url:$u, models:$m, group:"default"}')"
+		id="$(jq -r --arg n "$1" '.[] | select(.name==$n) | .id' <<<"$channels" | head -1)"
+		if [[ -z "$id" ]]; then
+			if na POST /api/channel/ "$(jq -n --argjson c "$body" '{mode:"single", channel:$c}')" | jq -e '.success' >/dev/null; then
+				log "New API: added the $1 route ($4)"
+			else
+				warn "New API: could not add the $1 route"
+				return 0
+			fi
+		elif ! na PUT /api/channel/ "$(jq --argjson id "$id" '. + {id:$id}' <<<"$body")" | jq -e '.success' >/dev/null; then
+			warn "New API: could not update the $1 route"
+			return 0
+		fi
+		routed="${routed:+$routed,}$4"
+	}
+
+	# The mini's models, with the key Open WebUI already holds. The list is read
+	# from oMLX itself, so a model added on the mini reaches the gateway on the
+	# next run.
 	# (`|| true`: -e and pipefail would otherwise end the whole run here when the mini is down.)
 	omlx_key="$(grep -E '^OMLX_API_KEY=' services/open-webui/.env 2>/dev/null | cut -d= -f2- || true)"
 	models="$(curl -sS -m 10 -H "Authorization: Bearer $omlx_key" "http://${MAC_MINI_IP:-}:8000/v1/models" 2>/dev/null \
 		| jq -r '[.data[]?.id] | join(",")' 2>/dev/null || true)"
 	if [[ -z "$omlx_key" || -z "$models" ]]; then
 		warn "New API: oMLX on ${MAC_MINI_IP:-the mini} gave no models (is it up, and is OMLX_API_KEY in services/open-webui/.env?): the chat route was not reconciled."
-		return 0
+	else
+		route oMLX "$omlx_key" "http://${MAC_MINI_IP}:8000" "$models"
 	fi
-	route="$(jq -n --arg k "$omlx_key" --arg u "http://${MAC_MINI_IP}:8000" --arg m "$models" \
-		'{type:1, name:"oMLX", key:$k, base_url:$u, models:$m, group:"default"}')"
-	id="$(na GET '/api/channel/?p=0&page_size=100' | jq -r '(.data.items // .data // [])[] | select(.name=="oMLX") | .id' | head -1)"
-	if [[ -z "$id" ]]; then
-		if na POST /api/channel/ "$(jq -n --argjson c "$route" '{mode:"single", channel:$c}')" | jq -e '.success' >/dev/null; then
-			log "New API: added the oMLX route ($models)"
-		else
-			warn "New API: could not add the oMLX route"
+
+	# Speech, when this box runs it. The model's name is fixed by verbatim's contract.
+	stt_model="parakeet-tdt-0.6b-v2"
+	verbatim_key="$(grep -E '^VERBATIM_API_KEY=' services/verbatim/.env 2>/dev/null | cut -d= -f2- || true)"
+	if grep -qE '^[[:space:]]*-[[:space:]]*services/verbatim/' docker-compose.yml && [[ -n "$verbatim_key" ]]; then
+		route verbatim "$verbatim_key" "http://verbatim:8000" "$stt_model"
+		# Open WebUI's dictation key: made once, able to call this model only.
+		# It is pasted into Open WebUI by hand; docs/SPEECH.md says where.
+		if ! grep -qE '^AI_GATEWAY_KEY=.' services/open-webui/.env 2>/dev/null && [[ -f services/open-webui/.env ]]; then
+			tokens() { na GET '/api/token/?p=0&size=100' | jq -r '(.data.items // .data // [])[] | select(.name=="open-webui") | .id' | head -1; }
+			tid="$(tokens || true)"
+			if [[ -z "$tid" ]]; then
+				na POST /api/token/ "$(jq -n --arg m "$stt_model" \
+					'{name:"open-webui", expired_time:-1, remain_quota:0, unlimited_quota:true, model_limits_enabled:true, model_limits:$m, group:"default"}')" >/dev/null
+				tid="$(tokens || true)"
+			fi
+			key=""
+			[[ -z "$tid" ]] || key="$(na POST "/api/token/$tid/key" | jq -r '.data.key // empty' || true)"
+			if [[ -n "$key" ]]; then
+				fill_secret services/open-webui/.env AI_GATEWAY_KEY "sk-${key#sk-}"
+				log "New API: made Open WebUI's dictation key. Turn dictation on once, in Admin Settings -> Audio: docs/SPEECH.md, \"Turning on dictation\""
+			else
+				warn "New API: could not make Open WebUI's dictation key"
+			fi
 		fi
-	elif ! na PUT /api/channel/ "$(jq --argjson id "$id" '. + {id:$id}' <<<"$route")" | jq -e '.success' >/dev/null; then
-		warn "New API: could not update the oMLX route"
 	fi
+
 	# Free: a zero price for every routed model, keeping any other prices.
-	prices="$(jq -r '.ModelPrice // "{}"' <<<"$have")"
-	want="$(jq -c --arg m "$models" '. + ($m | split(",") | map({(.): 0}) | add)' <<<"$prices")"
-	if ! jq -e --argjson a "$want" '. == $a' <<<"$prices" >/dev/null 2>&1; then
-		option ModelPrice "$want"
+	if [[ -n "$routed" ]]; then
+		prices="$(jq -r '.ModelPrice // "{}"' <<<"$have")"
+		want="$(jq -c --arg m "$routed" '. + ($m | split(",") | map({(.): 0}) | add)' <<<"$prices")"
+		if ! jq -e --argjson a "$want" '. == $a' <<<"$prices" >/dev/null 2>&1; then
+			option ModelPrice "$want"
+		fi
 	fi
 )
 

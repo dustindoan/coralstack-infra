@@ -83,7 +83,7 @@ services:
   # from the BROWSER, which is why both need public vhosts and CORS on the
   # apex well-known.
   element:
-    image: ghcr.io/element-hq/element-web:v1.12.26
+    image: ghcr.io/element-hq/element-web:v1.12.36
     container_name: element
     restart: unless-stopped
     volumes:

@@ -21,3 +21,5 @@ services:
     volumes:
       - ${DATA_PATH:?DATA_PATH must be set — run ./setup.sh}/uptime-kuma:/app/data
     # No published ports — reached only through Caddy on the coralstack network.
+    # `speech` as well, to watch verbatim's /healthz.
+    networks: [default, speech]

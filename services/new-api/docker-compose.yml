@@ -41,6 +41,8 @@ services:
       # loopback one, only containers on the coralstack network can reach it. See AI_GATEWAY.md.
     volumes:
       - ${DATA_PATH:?DATA_PATH must be set — run ./setup.sh}/new-api:/data
+    # `default` for Caddy and oMLX's way out, `speech` to reach verbatim.
+    networks: [default, speech]
     healthcheck:
       test: ["CMD-SHELL", "wget -q -O - http://localhost:3000/api/status | grep -q '\"success\":true'"]
       interval: 30s

@@ -750,7 +750,19 @@ log "Starting the stack (first run builds the custom Caddy image, ~2 min)"
 # below stays, now firing only when something actually changed.
 caddy_id_before="$(docker inspect -f '{{.Id}}' caddy 2>/dev/null || true)"
 
-docker compose up -d --build
+# A new box with the gateway: hold Open WebUI back until its gateway key exists.
+# It copies its settings from the environment into its database on its FIRST
+# start and reads them from there ever after, so a key made later would not
+# reach it. It is started right after New API's step below. A box whose Open
+# WebUI has already started is left alone.
+webui_waits=""
+if [[ ! -e "$DATA_PATH/open-webui/webui.db" ]] \
+		&& grep -qE '^[[:space:]]*-[[:space:]]*services/open-webui/' docker-compose.yml \
+		&& grep -qE '^[[:space:]]*-[[:space:]]*services/new-api/' docker-compose.yml \
+		&& grep -qE '^[[:space:]]*-[[:space:]]*services/verbatim/' docker-compose.yml; then
+	webui_waits=1
+fi
+docker compose up -d --build ${webui_waits:+--scale open-webui=0}
 
 caddy_id_after="$(docker inspect -f '{{.Id}}' caddy 2>/dev/null || true)"
 if [[ -n "$caddy_id_before" && -n "$caddy_id_after" && "$caddy_id_before" != "$caddy_id_after" ]]; then
@@ -886,8 +898,9 @@ reconcile_new_api() (              # subshell: the .env's vars stay local
 	verbatim_key="$(grep -E '^VERBATIM_API_KEY=' services/verbatim/.env 2>/dev/null | cut -d= -f2- || true)"
 	if grep -qE '^[[:space:]]*-[[:space:]]*services/verbatim/' docker-compose.yml && [[ -n "$verbatim_key" ]]; then
 		route verbatim "$verbatim_key" "http://verbatim:8000" "$stt_model"
-		# Open WebUI's dictation key: made once, able to call this model only.
-		# It is pasted into Open WebUI by hand; docs/SPEECH.md says where.
+		# Open WebUI's dictation key: made once, able to call this model only. A
+		# new box's Open WebUI starts with it; one that has already started
+		# needs it pasted in by hand. docs/SPEECH.md says where.
 		if ! grep -qE '^AI_GATEWAY_KEY=.' services/open-webui/.env 2>/dev/null && [[ -f services/open-webui/.env ]]; then
 			tokens() { na GET '/api/token/?p=0&size=100' | jq -r '(.data.items // .data // [])[] | select(.name=="open-webui") | .id' | head -1; }
 			tid="$(tokens || true)"
@@ -900,7 +913,11 @@ reconcile_new_api() (              # subshell: the .env's vars stay local
 			[[ -z "$tid" ]] || key="$(na POST "/api/token/$tid/key" | jq -r '.data.key // empty' || true)"
 			if [[ -n "$key" ]]; then
 				fill_secret services/open-webui/.env AI_GATEWAY_KEY "sk-${key#sk-}"
-				log "New API: made Open WebUI's dictation key. Turn dictation on once, in Admin Settings -> Audio: docs/SPEECH.md, \"Turning on dictation\""
+				if [[ -e "$DATA_PATH/open-webui/webui.db" ]]; then
+					log "New API: made Open WebUI's dictation key. Turn dictation on once, in Admin Settings -> Audio: docs/SPEECH.md, \"Turning on dictation\""
+				else
+					log "New API: made Open WebUI's dictation key"
+				fi
 			else
 				warn "New API: could not make Open WebUI's dictation key"
 			fi
@@ -919,6 +936,11 @@ reconcile_new_api() (              # subshell: the .env's vars stay local
 
 if grep -qE '^[[:space:]]*-[[:space:]]*services/new-api/' docker-compose.yml && [[ -f services/new-api/.env ]]; then
 	reconcile_new_api
+fi
+if [[ -n "$webui_waits" ]]; then
+	grep -qE '^AI_GATEWAY_KEY=.' services/open-webui/.env \
+		|| warn "Open WebUI: no gateway key, so it starts with its built-in dictation. Turn the gateway's on by hand later: docs/SPEECH.md"
+	docker compose up -d open-webui
 fi
 
 # Apply a changed Caddyfile. `up -d` only recreates Caddy when its image or

@@ -56,9 +56,14 @@ services:
       # only from the environment. verbatim is English only; without this, a browser set to another
       # locale costs a refused request before the retry.
       WHISPER_LANGUAGE: en
-      # Dictation's engine, address and key are NOT set here. Open WebUI seeds its audio settings into
-      # its database on first start and reads them from there ever after, so an environment variable
-      # would be ignored without an error. They are set once in Admin Settings → Audio: docs/SPEECH.md.
+      # Dictation, through the AI gateway. DEFAULTS ONLY: Open WebUI copies these into its database on
+      # its first start and reads them from there ever after. setup.sh therefore makes a new box's key
+      # before that first start. On a box that has already started, changing them here does nothing:
+      # use Admin Settings → Audio (docs/SPEECH.md). Blank without a key, which means built-in Whisper.
+      AUDIO_STT_ENGINE: ${AI_GATEWAY_KEY:+openai}
+      AUDIO_STT_OPENAI_API_BASE_URL: http://new-api:3000/v1
+      AUDIO_STT_OPENAI_API_KEY: ${AI_GATEWAY_KEY:-}
+      AUDIO_STT_MODEL: ${AI_GATEWAY_KEY:+parakeet-tdt-0.6b-v2}
       # Require login — members sign in via Pocket ID SSO.
       WEBUI_AUTH: "true"
       # Pocket ID OIDC. Login button appears once OAUTH_CLIENT_ID is set in .env.

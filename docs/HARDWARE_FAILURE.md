@@ -310,9 +310,11 @@ Roughly a day of work, most of it waiting on downloads and restores.
 5. **Restore the databases from the dumps in `/staging`**, not from the
    copied database directories — the dumps are the authoritative, consistent
    source. Ente via `pg_restore`, Vaultwarden and Pocket ID SQLite by file.
-6. **Bring the stack up**, then walk [RECOVERY.md](RECOVERY.md)'s per-service
+6. **Load the archived MinIO image.** It can no longer be downloaded, so the
+   stack won't start without it: [BACKUPS.md → Per-service restore](BACKUPS.md#per-service-restore).
+7. **Bring the stack up**, then walk [RECOVERY.md](RECOVERY.md)'s per-service
    smoke checks. Containers running is not the same as services working.
-7. **Re-verify from off-net** (LTE), not from inside the house.
+8. **Re-verify from off-net** (LTE), not from inside the house.
 
 ### Do not run `setup.sh` over a restored `/config`
 

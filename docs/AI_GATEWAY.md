@@ -49,7 +49,7 @@ prices and top-ups. Coral switches all of that off (see [Settings](#settings-lea
 | --- | --- | --- |
 | Perennial's model-relay | Dustin's own key, made in the console | chat and speech, at `https://ai-gateway.{BASE_DOMAIN}/v1` |
 | Any member's own app | that member's key | the same |
-| Open WebUI | a key owned by the gateway's admin account, named `open-webui`, able to call the speech model only | dictation now, chat later, at `http://new-api:3000/v1` on the internal network |
+| Open WebUI | two keys owned by the gateway's admin account, `open-webui` (speech model only) and `open-webui-chat` (the mini's models only) | dictation and chat, at `http://new-api:3000/v1` on the internal network |
 
 Browsers reach only the console, for signing in and managing keys.
 
@@ -185,7 +185,8 @@ makes a new key, and root sets up again.
      pre-consume for free models off, and the seven `oidc.*` settings.
   3. **Reconcile the oMLX and verbatim routes,** and price their models at zero. If oMLX is down it
      warns and carries on, so the speech route and the rest still happen.
-  4. **Make Open WebUI's dictation key,** once, into `services/open-webui/.env` (see [SPEECH.md](SPEECH.md#turning-on-dictation)).
+  4. **Make Open WebUI's two keys,** once, into `services/open-webui/.env`, and keep the chat key's
+     models in step with the mini's (see [Open WebUI](#open-webui)).
 - **Caddy:**
   - A new site, `ai-gateway.{BASE_DOMAIN}`, with `import tls_cloudflare`,
     `request_body { max_size 25MB }` and `reverse_proxy new-api:3000`. The body cap keeps oversized
@@ -237,16 +238,41 @@ makes a new key, and root sets up again.
 
 ## Open WebUI
 
-**Dictation goes through the gateway now. Chat follows as its own change.** Open WebUI talks to oMLX
-directly until then.
+**A new box comes up with both chat and dictation through the gateway.** One that has already started
+keeps its own settings, so its admin sets them once in the admin pages: audio in
+[SPEECH.md](SPEECH.md#turning-on-dictation), chat below.
 
-- **Dictation:** a new box starts with it on. A box that has already started needs it set once in
-  Open WebUI's admin page, with the key `setup.sh` makes
-  ([SPEECH.md](SPEECH.md#turning-on-dictation)).
-- **Chat, later:** it would put one key and one model list in one place. The cost: **if New API is
-  down, Open WebUI's chat is down too.** Today it talks to oMLX directly. Open WebUI's connection
-  settings live in its database as well, so that change is also made in its admin page. The way back
-  is to point it at oMLX again.
+- **Two keys,** both made by `setup.sh` under the gateway's admin account: `open-webui` for dictation
+  (the speech model only) and `open-webui-chat` for chat (the mini's models only). They are separate so
+  members' model list doesn't offer the speech model. The chat key's limit follows the mini's model list
+  on every run.
+- **A new box** starts with them, because Open WebUI copies its settings from the environment on its
+  first start. If the mini is down then, it starts talking to the mini directly, and the same settings
+  by hand move it later.
+
+### Chat on a box that has already started
+
+In **Admin Settings → Connections → OpenAI API**, set:
+
+| Field | Value |
+| --- | --- |
+| URL | `http://new-api:3000/v1` |
+| Key | `AI_GATEWAY_CHAT_KEY` in `services/open-webui/.env` |
+
+**To undo,** set them back to `http://${MAC_MINI_IP}:8000/v1` and `OMLX_API_KEY`.
+
+### What changes by going through the gateway
+
+- **If New API is down, chat is down.** Kuma watches it.
+- **Stopping a reply stops the mini,** as it does directly (measured with the mini: a hang-up 3 s into a
+  5,800-token read left both at the same point). Only a call that isn't streamed runs on after its caller
+  has gone.
+- **Thinking text, tool calls, usage and the ordinary settings pass through.** New API drops request
+  settings it doesn't know. Of 47 tried, 13 didn't reach the model
+  (`keep_alive`, `options`, `cache_prompt`, `id_slot`, `n_predict`, `repeat_penalty`, `typical_p`,
+  `guided_json`, `session_id`, `thinking_budget`, `reasoning`, `service_tier`, `safety_identifier`).
+- **The mini's prompt cache still works** through it: the same 4,096 tokens cached as a direct call.
+- **Every call is logged as `open-webui-chat`,** not as the member: Open WebUI makes them with one key.
 
 ## Perennial
 

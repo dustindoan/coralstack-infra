@@ -53,8 +53,12 @@ services:
       # straight improvement on Ollama listening on 0.0.0.0 with no auth.
       # OMLX_API_KEY is generated on the mini by install.sh and pasted into
       # this service's .env BY HAND; nothing detects a mismatch except a 401.
-      OPENAI_API_BASE_URL: http://${MAC_MINI_IP:?MAC_MINI_IP must be set in .env — see docs/PROXMOX_MIGRATION.md Phase 4c}:8000/v1
-      OPENAI_API_KEY: ${OMLX_API_KEY:?OMLX_API_KEY must be set in services/open-webui/.env — generated on the mini by host/mac-mini/install.sh}
+      #
+      # Through the AI gateway when setup.sh has made its chat key, else the mini
+      # directly. A default only, like the rest of this block: on a box that has
+      # already started it is set in Admin Settings → Connections.
+      OPENAI_API_BASE_URL: ${CHAT_API_BASE_URL:-http://${MAC_MINI_IP:?MAC_MINI_IP must be set in .env — see docs/PROXMOX_MIGRATION.md Phase 4c}:8000/v1}
+      OPENAI_API_KEY: ${AI_GATEWAY_CHAT_KEY:-${OMLX_API_KEY:?OMLX_API_KEY must be set in services/open-webui/.env — generated on the mini by host/mac-mini/install.sh}}
 
       # Ollama disabled. 48 GB cannot hold both runtimes, so leaving the API
       # on would put five models in the household's picker where choosing the

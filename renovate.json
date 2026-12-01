@@ -69,8 +69,8 @@
       "matchPackageNames": [
         "timshel/oidcwarden",
         "ghcr.io/pocket-id/pocket-id",
-        "ghcr.io/ente-io/server",
-        "ghcr.io/ente-io/web",
+        "ghcr.io/ente/server",
+        "ghcr.io/ente/web",
         "postgres"
       ],
       "labels": ["dependencies", "stateful-review-carefully"],
@@ -78,7 +78,7 @@
     },
     {
       "description": "Ente ships only a rolling `latest` (no version tags), so it's pinned by digest in compose. Enable digest pinning/updates so Renovate PRs when latest's digest moves; it's the service holding the photos, so every bump is a deliberate, read-the-notes event.",
-      "matchPackageNames": ["ghcr.io/ente-io/server", "ghcr.io/ente-io/web"],
+      "matchPackageNames": ["ghcr.io/ente/server", "ghcr.io/ente/web"],
       "pinDigests": true
     },
     {
@@ -98,9 +98,9 @@
       "versioning": "loose"
     },
     {
-      "description": "MinIO uses RELEASE.date tags.",
+      "description": "MinIO: OFF. Its images are gone from Docker Hub and Quay (found 2026-12-01), so a lookup can only fail, and that failure sits on the dashboard where it hides real ones: the same warning block had been reporting the Ente images too. The stack runs on an archived copy, see services/ente/docker-compose.yml. Remove this rule when the object store is replaced.",
       "matchPackageNames": ["minio/minio"],
-      "versioning": "regex:^RELEASE\\.(?<major>\\d{4})-(?<minor>\\d{2})-(?<patch>\\d{2})T\\d{2}-\\d{2}-\\d{2}Z$"
+      "enabled": false
     },
     {
       "description": [

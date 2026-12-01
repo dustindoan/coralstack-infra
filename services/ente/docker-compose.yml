@@ -22,7 +22,10 @@ services:
     # renovate.json — Ente is flagged stateful-review-carefully). To take a bump:
     # merge the PR, then `git pull && docker compose pull ente-museum ente-web &&
     # docker compose up -d` on the box.
-    image: ghcr.io/ente-io/server:latest@sha256:4367349f3dd6b95eb6f05620fe8dd17f09845b3a913bec5e273caa9f950e4f9c
+    # Upstream renamed its GitHub organisation from ente-io to ente, and
+    # ghcr.io/ente-io stopped serving images (403, found 2026-12-01). ghcr.io/ente
+    # serves these same digests.
+    image: ghcr.io/ente/server:latest@sha256:4367349f3dd6b95eb6f05620fe8dd17f09845b3a913bec5e273caa9f950e4f9c
     container_name: ente-museum
     restart: unless-stopped
     depends_on:
@@ -34,7 +37,7 @@ services:
       - ${DATA_PATH:?DATA_PATH must be set in .env — run ./setup.sh which resolves it to an absolute path}/ente/museum.yaml:/museum.yaml:ro
       - ${DATA_PATH:?DATA_PATH must be set in .env — run ./setup.sh which resolves it to an absolute path}/ente/museum-data:/data:ro
     # Note: Ente's quickstart.sh ships a `curl --fail http://localhost:8080/ping`
-    # healthcheck, but ghcr.io/ente-io/server doesn't include curl — so the
+    # healthcheck, but ghcr.io/ente/server doesn't include curl — so the
     # check always fails and museum perpetually shows (unhealthy) even when
     # serving requests fine. Omitting the healthcheck entirely is more honest
     # than reporting persistent false negatives. Followup to add a proper
@@ -57,7 +60,7 @@ services:
   # expose to members. Cast is deferred — no Caddy route for it during trial.
   ente-web:
     # Pinned by digest — see the note on ente-museum's image above.
-    image: ghcr.io/ente-io/web:latest@sha256:b042a654b9f34b3888070c93cc4da0ead6cb797655d62b14186071a492b18ec5
+    image: ghcr.io/ente/web:latest@sha256:b042a654b9f34b3888070c93cc4da0ead6cb797655d62b14186071a492b18ec5
     container_name: ente-web
     restart: unless-stopped
     environment:
@@ -80,6 +83,12 @@ services:
       - ${DATA_PATH:?DATA_PATH must be set in .env — run ./setup.sh which resolves it to an absolute path}/ente/postgres:/var/lib/postgresql/data
 
   ente-minio:
+    # THIS IMAGE CAN NO LONGER BE DOWNLOADED. Docker Hub and Quay both refuse it
+    # (found 2026-12-01). Photos run on the box's local copy. A verified copy is in
+    # ${STORAGE_PATH}/image-archive, which the nightly backup takes offsite: a rebuilt
+    # box must `docker load` it before starting Ente (docs/BACKUPS.md). A NEW host has
+    # no copy at all, so it needs a replacement object store; Ente's own quickstart.sh
+    # now uses pgsty/silo.
     image: minio/minio:RELEASE.2025-09-07T16-13-09Z
     container_name: ente-minio
     restart: unless-stopped

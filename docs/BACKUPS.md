@@ -189,6 +189,19 @@ and are restored as files (they're inside the **`storage`-stream** snapshot
 under `/storage/ente-minio`). Restore that path (`--tag storage`) and copy it
 back into place, then restart `ente-minio`.
 
+**Ente (container images):** MinIO's image can no longer be downloaded, so on a
+rebuilt box load the archived copy **before** starting Ente. Use the copy on the
+storage array, or restore it from the `storage` stream if the array is gone too.
+The folder also holds the two Ente images, in case `ghcr.io/ente` ever moves again.
+
+```bash
+# Only if /mnt/storage/image-archive is missing:
+docker exec backup restic restore latest --tag storage --include /storage/image-archive --target /staging/restore
+
+cd /mnt/storage/image-archive && sha256sum -c SHA256SUMS
+docker load -i minio-RELEASE.2025-09-07T16-13-09Z-14cea493d9a3.tar
+```
+
 **Vaultwarden / Pocket ID (SQLite):** restore the `.sqlite` file and drop it in
 place (service stopped), e.g. for Vaultwarden:
 
@@ -217,6 +230,8 @@ docker start vaultwarden
    ```
 5. Restore each service's data per the steps above **before** bringing the
    rest of the stack up against empty volumes.
+6. Load the archived MinIO image ("Ente (container images)" above). Without it,
+   `docker compose up` fails at `ente-minio`.
 
 ## Restore test (the gate)
 

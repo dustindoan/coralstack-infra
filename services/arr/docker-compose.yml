@@ -35,11 +35,10 @@ services:
   #   - OpenVPN username + password (NOT your account login) → services/arr/.env
   #   - a server .ovpn → services/arr/expressvpn.ovpn (gitignored; may be a
   #     copy of the one under services/dispatcharr)
-  # GOTCHA: Gluetun's custom parser rejects a hostname in the `remote` line
-  # (gluetun#2769). After downloading, replace it with the resolved IP:
-  #   host=$(awk '/^remote /{print $2; exit}' expressvpn.ovpn); ip=$(getent hosts "$host" | awk '{print $1; exit}')
-  #   sed -i "s|^remote $host |remote $ip |" expressvpn.ovpn
-  # Re-do this on every .ovpn swap. Do NOT set SERVER_COUNTRIES/CITIES.
+  # Keep its hostname: setup.sh writes the copy Gluetun reads, with an address
+  # (services/vpn-watch), because Gluetun's custom parser rejects a hostname
+  # (gluetun#2769). After swapping the .ovpn, run ./setup.sh. Do NOT set
+  # SERVER_COUNTRIES/CITIES.
   #
   # FAIL-CLOSED: the whole stack shares this netns and Gluetun default-drops
   # non-tunnel egress. Tunnel down = traffic BLOCKED, never rerouted to the
@@ -60,7 +59,8 @@ services:
       - path: .env
         required: false
     volumes:
-      - ./expressvpn.ovpn:/gluetun/custom.ovpn:ro
+      # A folder, not the file, so services/vpn-watch can replace the file.
+      - ${DATA_PATH:?DATA_PATH must be set — run ./setup.sh}/vpn/arr-vpn:/gluetun/vpn:ro
     # This container owns the published ports for everything sharing its netns.
     # Admin-plane: loopback only — no Caddy route/alias (docs/ADMIN_ACCESS.md).
     # Reach via: ssh -L <port>:localhost:<port> coralstack-apps
@@ -72,7 +72,7 @@ services:
     environment:
       VPN_SERVICE_PROVIDER: custom
       VPN_TYPE: openvpn
-      OPENVPN_CUSTOM_CONFIG: /gluetun/custom.ovpn
+      OPENVPN_CUSTOM_CONFIG: /gluetun/vpn/custom.ovpn
       # Its health answer (200 or 500) on the Docker network, for Uptime Kuma. No port is published. The
       # control server says "running" even when the tunnel is down, so it can't be used for this.
       HEALTH_SERVER_ADDRESS: 0.0.0.0:9999

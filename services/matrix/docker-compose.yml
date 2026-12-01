@@ -34,7 +34,7 @@ services:
   # and is required for Element X on mobile. NOTE THE TAG: MAS publishes
   # `1.23.0`, with no `v` prefix — unlike synapse and element-web next to it.
   matrix-auth:
-    image: ghcr.io/element-hq/matrix-authentication-service:1.23.0
+    image: ghcr.io/element-hq/matrix-authentication-service:1.30.0
     # Run as the admin uid, like the *arr services (PUID/PGID in .env).
     # MAS is distroless and ships user=65532, but it mounts BOTH its config
     # and its keys :ro — it only ever reads. As 65532 it could not read

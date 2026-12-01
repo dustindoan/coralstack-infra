@@ -759,8 +759,7 @@ kuma_id_before="$(docker inspect -f '{{.Id}}' uptime-kuma 2>/dev/null || true)"
 webui_waits=""
 if [[ ! -e "$DATA_PATH/open-webui/webui.db" ]] \
 		&& grep -qE '^[[:space:]]*-[[:space:]]*services/open-webui/' docker-compose.yml \
-		&& grep -qE '^[[:space:]]*-[[:space:]]*services/new-api/' docker-compose.yml \
-		&& grep -qE '^[[:space:]]*-[[:space:]]*services/verbatim/' docker-compose.yml; then
+		&& grep -qE '^[[:space:]]*-[[:space:]]*services/new-api/' docker-compose.yml; then
 	webui_waits=1
 fi
 docker compose up -d --build ${webui_waits:+--scale open-webui=0}
@@ -871,6 +870,7 @@ reconcile_new_api() (              # subshell: the .env's vars stay local
 	# Routes to the model servers: add each one, or put it right when it exists.
 	channels="$(na GET '/api/channel/?p=0&page_size=100' | jq -c '.data.items // .data // []')"
 	routed=""
+	omlx_models=""
 	route() {  # name key base_url models(comma-separated)
 		local body id
 		body="$(jq -n --arg n "$1" --arg k "$2" --arg u "$3" --arg m "$4" \
@@ -890,6 +890,35 @@ reconcile_new_api() (              # subshell: the .env's vars stay local
 		routed="${routed:+$routed,}$4"
 	}
 
+	# A key for Open WebUI, able to call these models only. Made once and kept in
+	# its .env; its limit is put right when the models change. True only when it
+	# was made now.
+	owui_key() {  # name models(comma-separated) .env-key
+		local t id lim key made=1
+		[[ -f services/open-webui/.env ]] || return 1
+		token_row() { na GET '/api/token/?p=0&size=100' | jq -c --arg n "$1" '[(.data.items // .data // [])[] | select(.name==$n)][0] // empty'; }
+		t="$(token_row "$1" || true)"
+		if [[ -z "$t" ]]; then
+			na POST /api/token/ "$(jq -n --arg n "$1" --arg m "$2" \
+				'{name:$n, expired_time:-1, remain_quota:0, unlimited_quota:true, model_limits_enabled:true, model_limits:$m, group:"default"}')" >/dev/null
+			t="$(token_row "$1" || true)"
+		fi
+		id="$(jq -r '.id // empty' <<<"$t" 2>/dev/null || true)"
+		[[ -n "$id" ]] || { warn "New API: could not make the $1 key"; return 1; }
+		lim="$(jq -r '.model_limits // ""' <<<"$t")"
+		if [[ "$lim" != "$2" ]]; then
+			na PUT /api/token/ "$(jq -c --arg m "$2" 'del(.key) | .model_limits=$m | .model_limits_enabled=true' <<<"$t")" | jq -e '.success' >/dev/null \
+				|| warn "New API: could not update which models the $1 key can call"
+		fi
+		if ! grep -qE "^$3=." services/open-webui/.env; then
+			key="$(na POST "/api/token/$id/key" | jq -r '.data.key // empty' || true)"
+			[[ -n "$key" ]] || { warn "New API: could not read the $1 key"; return 1; }
+			fill_secret services/open-webui/.env "$3" "sk-${key#sk-}"
+			made=0
+		fi
+		return $made
+	}
+
 	# The mini's models, with the key Open WebUI already holds. The list is read
 	# from oMLX itself, so a model added on the mini reaches the gateway on the
 	# next run.
@@ -901,6 +930,7 @@ reconcile_new_api() (              # subshell: the .env's vars stay local
 		warn "New API: oMLX on ${MAC_MINI_IP:-the mini} gave no models (is it up, and is OMLX_API_KEY in services/open-webui/.env?): the chat route was not reconciled."
 	else
 		route oMLX "$omlx_key" "http://${MAC_MINI_IP}:8000" "$models"
+		omlx_models="$models"
 	fi
 
 	# Speech, when this box runs it. The model's name is fixed by verbatim's contract.
@@ -908,28 +938,28 @@ reconcile_new_api() (              # subshell: the .env's vars stay local
 	verbatim_key="$(grep -E '^VERBATIM_API_KEY=' services/verbatim/.env 2>/dev/null | cut -d= -f2- || true)"
 	if grep -qE '^[[:space:]]*-[[:space:]]*services/verbatim/' docker-compose.yml && [[ -n "$verbatim_key" ]]; then
 		route verbatim "$verbatim_key" "http://verbatim:8000" "$stt_model"
-		# Open WebUI's dictation key: made once, able to call this model only. A
-		# new box's Open WebUI starts with it; one that has already started
-		# needs it pasted in by hand. docs/SPEECH.md says where.
-		if ! grep -qE '^AI_GATEWAY_KEY=.' services/open-webui/.env 2>/dev/null && [[ -f services/open-webui/.env ]]; then
-			tokens() { na GET '/api/token/?p=0&size=100' | jq -r '(.data.items // .data // [])[] | select(.name=="open-webui") | .id' | head -1; }
-			tid="$(tokens || true)"
-			if [[ -z "$tid" ]]; then
-				na POST /api/token/ "$(jq -n --arg m "$stt_model" \
-					'{name:"open-webui", expired_time:-1, remain_quota:0, unlimited_quota:true, model_limits_enabled:true, model_limits:$m, group:"default"}')" >/dev/null
-				tid="$(tokens || true)"
-			fi
-			key=""
-			[[ -z "$tid" ]] || key="$(na POST "/api/token/$tid/key" | jq -r '.data.key // empty' || true)"
-			if [[ -n "$key" ]]; then
-				fill_secret services/open-webui/.env AI_GATEWAY_KEY "sk-${key#sk-}"
-				if [[ -e "$DATA_PATH/open-webui/webui.db" ]]; then
-					log "New API: made Open WebUI's dictation key. Turn dictation on once, in Admin Settings -> Audio: docs/SPEECH.md, \"Turning on dictation\""
-				else
-					log "New API: made Open WebUI's dictation key"
-				fi
+		# Open WebUI's dictation key, able to call this model only. A new box's
+		# Open WebUI starts with it; one that has already started needs it pasted
+		# in by hand. docs/SPEECH.md says where.
+		if owui_key open-webui "$stt_model" AI_GATEWAY_KEY; then
+			if [[ -e "$DATA_PATH/open-webui/webui.db" ]]; then
+				log "New API: made Open WebUI's dictation key. Turn dictation on once, in Admin Settings -> Audio: docs/SPEECH.md, \"Turning on dictation\""
 			else
-				warn "New API: could not make Open WebUI's dictation key"
+				log "New API: made Open WebUI's dictation key"
+			fi
+		fi
+	fi
+
+	# Open WebUI's chat key: the mini's models only, so the speech model isn't in
+	# members' model list, and kept in step when a model is added on the mini.
+	# Only when the mini answered, so a box without it keeps talking direct.
+	if [[ -n "$omlx_models" ]]; then
+		if owui_key open-webui-chat "$omlx_models" AI_GATEWAY_CHAT_KEY; then
+			set_value services/open-webui/.env CHAT_API_BASE_URL "http://new-api:3000/v1"
+			if [[ -e "$DATA_PATH/open-webui/webui.db" ]]; then
+				log "New API: made Open WebUI's chat key. To send chat through the gateway, set it once in Admin Settings -> Connections: docs/AI_GATEWAY.md, \"Open WebUI\""
+			else
+				log "New API: made Open WebUI's chat key"
 			fi
 		fi
 	fi
@@ -948,8 +978,10 @@ if grep -qE '^[[:space:]]*-[[:space:]]*services/new-api/' docker-compose.yml && 
 	reconcile_new_api
 fi
 if [[ -n "$webui_waits" ]]; then
-	grep -qE '^AI_GATEWAY_KEY=.' services/open-webui/.env \
-		|| warn "Open WebUI: no gateway key, so it starts with its built-in dictation. Turn the gateway's on by hand later: docs/SPEECH.md"
+	grep -qE '^[[:space:]]*-[[:space:]]*services/verbatim/' docker-compose.yml && ! grep -qE '^AI_GATEWAY_KEY=.' services/open-webui/.env \
+		&& warn "Open WebUI: no gateway key, so it starts with its built-in dictation. Turn the gateway's on by hand later: docs/SPEECH.md"
+	grep -qE '^AI_GATEWAY_CHAT_KEY=.' services/open-webui/.env \
+		|| warn "Open WebUI: no gateway chat key (is the mini up?), so it starts talking to the mini directly. Change it by hand later: docs/AI_GATEWAY.md"
 	docker compose up -d open-webui
 fi
 

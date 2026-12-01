@@ -778,6 +778,13 @@ kuma_id_after="$(docker inspect -f '{{.Id}}' uptime-kuma 2>/dev/null || true)"
 caddy_new=""; kuma_new=""
 [[ -n "$caddy_id_before" && -n "$caddy_id_after" && "$caddy_id_before" != "$caddy_id_after" ]] && caddy_new=1
 [[ -n "$kuma_id_before" && -n "$kuma_id_after" && "$kuma_id_before" != "$kuma_id_after" ]] && kuma_new=1
+# Kuma's image runs a DNS cache (nscd) that keeps an address for an hour. After a deploy moves containers
+# it can check an old address: a false DOWN, or another container's answer read as UP. Both happened on
+# 2026-12-01 (docs/MONITORING.md). Clearing it needs no restart. A new Kuma has nothing cached.
+if [[ -n "$kuma_id_after" && -z "$kuma_new" ]]; then
+	docker exec uptime-kuma nscd -i hosts >/dev/null 2>&1 \
+		|| warn "Kuma: could not clear its DNS cache, so its monitors may be wrong for up to an hour"
+fi
 if [[ -n "$caddy_new$kuma_new" ]]; then
 	if docker compose ps --services 2>/dev/null | grep -qx uptime-kuma; then
 		# A new Caddy means an old IP in Kuma. A new Kuma has no old IPs, so it isn't restarted again.

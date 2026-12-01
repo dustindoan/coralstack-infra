@@ -447,21 +447,20 @@ container IP; Kuma kept probing the old one — which docker had by then
 **reassigned to another container** (`music-ingest`). The monitor was not merely
 failing, it was probing an unrelated service.
 
-**Docker's DNS is not the culprit.** `getent hosts` inside the Kuma container
-returns the correct address on every retry, and container IPs genuinely recycle
-— across two deploys the same address moved Caddy → `music-ingest` → Caddy →
-`qobuz-poll`. There is a lag of a few seconds right after a recreation where
-docker's embedded DNS still answers with the old address; that converges on its
-own and is a red herring if you catch it mid-window.
+**The cause is a DNS cache inside Kuma.** Its image runs `nscd`, which keeps an
+address for an hour. Reproduced 2026-12-01 with the Kuma image and two throwaway
+containers that swapped addresses: 40 seconds later the name still gave the old
+address, and the request was answered by the **other** container. Clearing the cache
+(`docker exec uptime-kuma nscd -i hosts`) fixed it at once, with no restart. Docker's
+own DNS is right throughout. An earlier version of this section blamed pooled
+connections; that was wrong.
 
-The evidence points at **long-lived connection state inside Kuma**, not
-resolution. The flap happened to a Kuma that had been running four days. The
-very next Caddy recreation, against a Kuma restarted eight minutes earlier, did
-not flap at all — same churn, same aliases, no alert. That is the signature of a
-pooled keep-alive socket pinned to the pre-recreation address, and it predicts
-when this bites: **the longer Kuma has been up, the more likely a Caddy
-recreation pages you.** Not isolated to the exact mechanism, but the remedy is
-unchanged.
+It is not only Caddy, and not only false DOWNs. Both happened on 2026-12-01: Ente's
+two monitors went DOWN after a deploy, and after the next one the Dispatcharr tunnel's
+monitor was **UP while it was checking the other tunnel**.
+
+`setup.sh` clears the cache after every deploy. After a hand-run `docker compose up`,
+run the command above.
 
 **It was every deploy, not every Caddy change — and the cause is Docker's
 default provenance attestation.** Measured 2026-10-15. The root compose set

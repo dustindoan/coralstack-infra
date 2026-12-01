@@ -749,6 +749,7 @@ log "Starting the stack (first run builds the custom Caddy image, ~2 min)"
 # recreates the container and still hands it a new bridge IP — so the repair
 # below stays, now firing only when something actually changed.
 caddy_id_before="$(docker inspect -f '{{.Id}}' caddy 2>/dev/null || true)"
+kuma_id_before="$(docker inspect -f '{{.Id}}' uptime-kuma 2>/dev/null || true)"
 
 # A new box with the gateway: hold Open WebUI back until its gateway key exists.
 # It copies its settings from the environment into its database on its FIRST
@@ -765,10 +766,19 @@ fi
 docker compose up -d --build ${webui_waits:+--scale open-webui=0}
 
 caddy_id_after="$(docker inspect -f '{{.Id}}' caddy 2>/dev/null || true)"
-if [[ -n "$caddy_id_before" && -n "$caddy_id_after" && "$caddy_id_before" != "$caddy_id_after" ]]; then
-	log "Caddy was recreated — restarting Uptime Kuma so it stops probing the old IP"
+kuma_id_after="$(docker inspect -f '{{.Id}}' uptime-kuma 2>/dev/null || true)"
+caddy_new=""; kuma_new=""
+[[ -n "$caddy_id_before" && -n "$caddy_id_after" && "$caddy_id_before" != "$caddy_id_after" ]] && caddy_new=1
+[[ -n "$kuma_id_before" && -n "$kuma_id_after" && "$kuma_id_before" != "$kuma_id_after" ]] && kuma_new=1
+if [[ -n "$caddy_new$kuma_new" ]]; then
 	if docker compose ps --services 2>/dev/null | grep -qx uptime-kuma; then
-		docker compose restart uptime-kuma >/dev/null 2>&1 || true
+		# A new Caddy means an old IP in Kuma. A new Kuma has no old IPs, so it isn't restarted again.
+		if [[ -n "$caddy_new" ]]; then
+			log "Caddy was recreated — restarting Uptime Kuma so it stops probing the old IP"
+			docker compose restart uptime-kuma >/dev/null 2>&1 || true
+		else
+			log "Uptime Kuma was recreated — AutoKuma has to reconnect"
+		fi
 		# Wait for HEALTHY, never a fixed sleep: restarting AutoKuma before Kuma
 		# is ready is what left it disconnected for 2h on 2026-08-30, and an
 		# 8-second gap produced a screenful of EngineIO errors on 2026-10-15.
@@ -778,10 +788,10 @@ if [[ -n "$caddy_id_before" && -n "$caddy_id_after" && "$caddy_id_before" != "$c
 			esac
 			sleep 3
 		done
-		# Mandatory second half: restarting Kuma disconnects AutoKuma.
+		# Mandatory second half: restarting or recreating Kuma disconnects AutoKuma.
 		docker compose ps --services 2>/dev/null | grep -qx autokuma \
 			&& docker compose restart autokuma >/dev/null 2>&1 || true
-		log "  Kuma and AutoKuma restarted"
+		log "  AutoKuma restarted"
 	fi
 fi
 

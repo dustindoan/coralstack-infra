@@ -159,7 +159,8 @@ measurement.
     but still ask GitHub what the tag points to, so `setup.sh` needs GitHub to be reachable.
 - **The container:**
   - `services/verbatim/`, container name `verbatim`.
-  - No published ports; on the `coralstack` network only.
+  - No published ports, and **no way out to the internet**: it is on `coralstack-speech` alone, an
+    `internal` network. New API and Uptime Kuma are on it too, to reach it.
   - `read_only: true`, non-root, `no-new-privileges`. No volumes, nothing to back up.
   - No tmpfs either. Uploads are read into memory and decoded there with PyAV, including an M4A
     whose index is at the end of the file, so no audio is ever written to disk.

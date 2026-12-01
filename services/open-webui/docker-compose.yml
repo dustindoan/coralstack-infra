@@ -33,9 +33,8 @@ services:
       # api.openai.com and a stopped Ollama.
       #
       # SO: CHANGING A VALUE HERE DOES NOT CHANGE A RUNNING INSTANCE. Set it in
-      # Admin Settings → Connections, or write the config table in
-      # /app/backend/data/webui.db directly. These lines remain correct as the
-      # declared intent and as the seed for a rebuilt instance.
+      # Admin Settings → Connections. These lines remain the declared intent
+      # and the seed for a rebuilt instance.
       #
       # ENABLE_PERSISTENT_CONFIG=false would make the environment authoritative
       # again — rejected here because this instance has 373 persisted config
@@ -61,12 +60,10 @@ services:
       # on would put five models in the household's picker where choosing the
       # wrong one squeezes the box.
       #
-      # OLLAMA_BASE_URL IS DELIBERATELY ABSENT. Leaving it set made Open WebUI
-      # keep polling the stopped Ollama — "Cannot connect to host
-      # 10.0.1.10:11434" on a loop — which spams the log and makes the model
-      # list wait on a dead connection. Rollback does not need it: the URL is
-      # still in Open WebUI's own database as ollama.base_urls, so re-enabling
-      # is a database change, not a redeploy (see the warning below).
+      # OLLAMA_BASE_URL IS DELIBERATELY ABSENT. In October, leaving it set made
+      # Open WebUI keep polling the stopped Ollama. It is unused while Ollama is
+      # off, and re-enabling it is a change in Admin Settings → Connections,
+      # where the URL is still kept.
       ENABLE_OLLAMA_API: "false"
 
       # Open WebUI fires its own inference for chat titles and tags. Each one

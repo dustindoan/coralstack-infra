@@ -13,6 +13,12 @@
   "dependencyDashboard": true,
   "prConcurrentLimit": 10,
   "minimumReleaseAge": "3 days",
+  "logLevelRemap": [
+    {
+      "matchMessage": "/Some .+ did not have a releaseTimestamp, but as we're running with minimumReleaseAgeBehaviour=timestamp-optional, proceeding/",
+      "newLogLevel": "info"
+    }
+  ],
   "customManagers": [
     {
       "description": "The Mac mini's runtime version pins. They are shell-style assignments in host/mac-mini/versions.env, not image tags in a compose file, so Renovate needs to be told where to look. GENERALISED from OLLAMA_VERSION to any <NAME>_VERSION when oMLX was added, rather than adding a second near-identical manager: one regex to keep working is better than two that can drift apart. The `# renovate:` comment above each pin is still load-bearing — it carries the datasource and package name — so don't reformat that file without re-checking this matches. NO versioningTemplate here on purpose: the two pins need different schemes (ollama/ollama is semver, jundot/omlx ships pep440 'rc' tags as its current release), so each is set in its own packageRule rather than having one template silently impose semver on both.",
@@ -22,6 +28,16 @@
     }
   ],
   "packageRules": [
+    {
+      "description": [
+        "ghcr.io gives Renovate no release timestamps. With minimumReleaseAge set and the default minimumReleaseAgeBehaviour (timestamp-required), an update with no timestamp is held FOREVER: it sits under 'Pending Status Checks' on the dashboard (issue #27) and never becomes a PR. Found 2026-12-01: Open WebUI, Synapse, MAS, Element, Pocket ID, Dispatcharr and Homepage were all waiting this way, and they were every ghcr.io image with an update. It was first misread as prConcurrentLimit.",
+        "timestamp-optional raises them anyway, so these images do NOT get the 3-day wait. That is the cost: it is accepted because a human reviews every bump and nothing auto-merges. Images from registries that do publish timestamps (Docker Hub) keep the wait.",
+        "logLevelRemap above is Renovate's documented way to keep this off the dashboard. Left on, it would be a permanent warning in the same block that reported the missing Ente and MinIO images, unread."
+      ],
+      "matchDatasources": ["docker"],
+      "matchPackageNames": ["ghcr.io/**"],
+      "minimumReleaseAgeBehaviour": "timestamp-optional"
+    },
     {
       "description": "Matrix identity plane. Synapse and MAS hold accounts, sessions and the server's federation identity, and MAS bumps have historically carried DB migrations — same care as the other stateful services. Element is just a static webapp but is versioned alongside them.",
       "matchPackageNames": [

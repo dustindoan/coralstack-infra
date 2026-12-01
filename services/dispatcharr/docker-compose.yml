@@ -75,7 +75,7 @@ services:
 
   # ── Dispatcharr (IPTV manager) ──────────────────────────────────────────────
   dispatcharr:
-    image: ghcr.io/dispatcharr/dispatcharr:0.32.0
+    image: ghcr.io/dispatcharr/dispatcharr:0.34.1
     container_name: dispatcharr
     restart: unless-stopped
     # Share the VPN sidecar's network namespace: all of Dispatcharr's traffic

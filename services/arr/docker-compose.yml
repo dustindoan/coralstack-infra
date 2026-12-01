@@ -73,6 +73,9 @@ services:
       VPN_SERVICE_PROVIDER: custom
       VPN_TYPE: openvpn
       OPENVPN_CUSTOM_CONFIG: /gluetun/custom.ovpn
+      # Its health answer (200 or 500) on the Docker network, for Uptime Kuma. No port is published. The
+      # control server says "running" even when the tunnel is down, so it can't be used for this.
+      HEALTH_SERVER_ADDRESS: 0.0.0.0:9999
       # Kill-switch allows replies to the coralstack Docker subnet so the
       # loopback admin tunnels and Homarr's dashboard tiles (which call
       # arr-vpn:<port> from the coralstack network) reach the web UIs without
@@ -96,9 +99,11 @@ services:
     # the sidecar's ports. A container using network_mode: service:* CANNOT also
     # join the coralstack network — reachability comes from the sidecar.
     network_mode: "service:arr-vpn"
+    # Started, not healthy: a provider outage must not fail every deploy. Gluetun's firewall still blocks
+    # these apps while the tunnel is down; none got a packet out in 4 tests, 2026-12-01.
     depends_on:
       arr-vpn:
-        condition: service_healthy
+        condition: service_started
     environment:
       TZ: ${TZ}
       # linuxserver images drop privileges to this uid/gid, which must own
@@ -120,7 +125,7 @@ services:
     network_mode: "service:arr-vpn"
     depends_on:
       arr-vpn:
-        condition: service_healthy
+        condition: service_started
     environment:
       TZ: ${TZ}
       PUID: ${PUID:-1000}
@@ -142,7 +147,7 @@ services:
     network_mode: "service:arr-vpn"
     depends_on:
       arr-vpn:
-        condition: service_healthy
+        condition: service_started
     environment:
       TZ: ${TZ}
       PUID: ${PUID:-1000}
@@ -161,7 +166,7 @@ services:
     network_mode: "service:arr-vpn"
     depends_on:
       arr-vpn:
-        condition: service_healthy
+        condition: service_started
     environment:
       TZ: ${TZ}
       PUID: ${PUID:-1000}

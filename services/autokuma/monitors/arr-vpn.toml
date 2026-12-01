@@ -1,0 +1,10 @@
+type = "http"
+# The id from ntfy.toml.template's FILENAME, not its display name.
+notification_name_list = ["ntfy"]
+name = "VPN tunnel (downloads)"
+# Gluetun's own health server: 200 when the tunnel works, 500 when it doesn't.
+url = "http://arr-vpn:9999/"
+interval = 60
+# Ten minutes down before it alerts: Gluetun reconnects by itself, often within a few.
+max_retries = 10
+accepted_statuscodes = ["200-299"]

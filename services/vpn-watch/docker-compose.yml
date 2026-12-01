@@ -1,0 +1,32 @@
+# Keeps the VPN tunnels (services/arr, services/dispatcharr) on a server that answers.
+#
+# WHY: Gluetun only accepts an address for a custom OpenVPN server, and ExpressVPN retires addresses. On
+# 2026-12-01 the one we had pinned went away and both tunnels stayed down, because Gluetun retries the
+# address it has for ever. The hostname listed working ones the whole time.
+#
+# HOW: the .ovpn files stay as downloaded, hostname included. setup.sh writes the copy Gluetun reads into
+# ${DATA_PATH}/vpn/<tunnel>, with an address in place of the hostname. When a tunnel has failed for a minute,
+# this service puts the next address the hostname lists in that copy and has Gluetun reconnect. Waits double
+# from 1 to 10 minutes while nothing works. Uptime Kuma still alerts after 10 minutes down.
+#
+# WHAT IT CAN REACH: Gluetun's health server (9999) and control server (8000) on the Docker network, DNS,
+# and ${DATA_PATH}/vpn. No Docker socket, no published ports, no VPN login. It cannot weaken the kill
+# switch: reconnecting leaves Gluetun's firewall in place.
+#
+# A Gluetun update could start asking for a login on its control server. The log then says
+# "Gluetun answered 401", and tunnels stop moving by themselves; nothing else changes.
+services:
+  vpn-watch:
+    build: .
+    image: coralstack/vpn-watch:alpine
+    pull_policy: build
+    container_name: vpn-watch
+    restart: unless-stopped
+    # setup.sh writes the files as this user.
+    user: "${PUID:-1000}:${PGID:-1000}"
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    command: ["watch", "/vpn/arr-vpn", "/vpn/dispatcharr-vpn"]
+    volumes:
+      - ${DATA_PATH:?DATA_PATH must be set — run ./setup.sh}/vpn:/vpn

@@ -10,6 +10,7 @@ include:
   - services/music/docker-compose.yml
   - services/dispatcharr/docker-compose.yml
   - services/arr/docker-compose.yml
+  - services/vpn-watch/docker-compose.yml
   - services/portainer/docker-compose.yml
   - services/homepage/docker-compose.yml
   - services/open-webui/docker-compose.yml

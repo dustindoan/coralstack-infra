@@ -124,6 +124,15 @@ mkdir -p \
 	"$DATA_PATH/backup/staging" "$DATA_PATH/backup/cache" \
 	"$BACKUP_REPO_PATH"
 
+# The VPN config each Gluetun reads: the downloaded .ovpn, with an address its hostname lists in place of
+# the hostname. An address that is still listed is kept. services/vpn-watch moves it if it dies.
+mkdir -p "$DATA_PATH/vpn/arr-vpn" "$DATA_PATH/vpn/dispatcharr-vpn"
+for vpn in arr dispatcharr; do
+	[[ -f "services/$vpn/expressvpn.ovpn" ]] || continue
+	sh services/vpn-watch/watch.sh render "services/$vpn/expressvpn.ovpn" "$DATA_PATH/vpn/$vpn-vpn" \
+		|| warn "VPN: could not write the config for $vpn-vpn, so that tunnel may not start"
+done
+
 # Ente photo blobs land on STORAGE_PATH (USB-attached storage), not DATA_PATH
 # (root FS). Pre-create the bucket dir if STORAGE_PATH is mounted; if it isn't,
 # the compose's ${STORAGE_PATH:?...} guard will fail fast with a clear error.

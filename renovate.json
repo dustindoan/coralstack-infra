@@ -98,9 +98,11 @@
       "versioning": "loose"
     },
     {
-      "description": "MinIO: OFF. Its images are gone from Docker Hub and Quay (found 2026-12-01), so a lookup can only fail, and that failure sits on the dashboard where it hides real ones: the same warning block had been reporting the Ente images too. The stack runs on an archived copy, see services/ente/docker-compose.yml. Remove this rule when the object store is replaced.",
-      "matchPackageNames": ["minio/minio"],
-      "enabled": false
+      "description": "Silo, the MinIO fork that holds the photos. RELEASE.date tags, as MinIO had. Its documentation asks for each release to be treated as a downstream upgrade, and it says going back to upstream MinIO is best effort: read the release notes and test on a copy before merging.",
+      "matchPackageNames": ["pgsty/silo"],
+      "versioning": "regex:^RELEASE\\.(?<major>\\d{4})-(?<minor>\\d{2})-(?<patch>\\d{2})T\\d{2}-\\d{2}-\\d{2}Z$",
+      "labels": ["dependencies", "stateful-review-carefully"],
+      "prPriority": 5
     },
     {
       "description": [

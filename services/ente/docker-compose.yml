@@ -83,13 +83,14 @@ services:
       - ${DATA_PATH:?DATA_PATH must be set in .env — run ./setup.sh which resolves it to an absolute path}/ente/postgres:/var/lib/postgresql/data
 
   ente-minio:
-    # THIS IMAGE CAN NO LONGER BE DOWNLOADED. Docker Hub and Quay both refuse it
-    # (found 2026-12-01). Photos run on the box's local copy. A verified copy is in
-    # ${STORAGE_PATH}/image-archive, which the nightly backup takes offsite: a rebuilt
-    # box must `docker load` it before starting Ente (docs/BACKUPS.md). A NEW host has
-    # no copy at all, so it needs a replacement object store; Ente's own quickstart.sh
-    # now uses pgsty/silo.
-    image: minio/minio:RELEASE.2025-09-07T16-13-09Z
+    # Silo, the maintained MinIO fork Ente's own quickstart.sh moved to on 2026-09-23.
+    # MinIO's images were withdrawn, and its last one has unfixed security bugs
+    # (CVE-2026-41145, CVE-2026-40344). Same on-disk format and MINIO_* settings, so the
+    # service, container and data folder keep their names.
+    #
+    # Pinned by digest as well as tag: this is the photo store, and Silo is mostly one
+    # maintainer's work. Going back means the archived MinIO image: docs/BACKUPS.md.
+    image: pgsty/silo:RELEASE.2026-11-12T00-00-00Z@sha256:c20d112390b9a9ce8c11b8af95ad35bcaa62f4759663c09c936cd8d2b511f329
     container_name: ente-minio
     restart: unless-stopped
     environment:

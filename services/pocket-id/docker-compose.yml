@@ -1,6 +1,6 @@
 services:
   pocket-id:
-    image: ghcr.io/pocket-id/pocket-id:v2.18.0
+    image: ghcr.io/pocket-id/pocket-id:v2.19.3
     container_name: pocket-id
     # Loopback-only publish so setup.sh can reach the admin REST API to
     # reconcile services/pocket-id/clients/*.client. setup.sh runs on the HOST,

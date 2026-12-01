@@ -28,6 +28,10 @@ services:
       RELAY_RESPONSE_HEADER_TIMEOUT: "1800"
       RELAY_TIMEOUT: "0"
       MAX_REQUEST_BODY_MB: "25"
+      # New API estimates each request's tokens first, which for a clip means reading its length, and it
+      # can't read WebM: every browser recording was refused with a 500. Nothing is billed here, so the
+      # estimate is off. The usage log still records who, which key and which model.
+      CountToken: "false"
       SESSION_COOKIE_SECURE: "true"
       # Required with SECURE: the https origin whose browser sign-ins are trusted. Without it New API
       # exits at start.

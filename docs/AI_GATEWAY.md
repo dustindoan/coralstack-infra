@@ -106,8 +106,12 @@ Browsers reach only the console, for signing in and managing keys.
 | env `MAX_REQUEST_BODY_MB` | `25` | OpenAI's limit for audio; chat prompts are far smaller (the default is 128) |
 
 A self-hosted gateway priced at zero is not what New API is built for. **After every version bump,
-rerun two checks**, because defaults can move between releases:
+rerun three checks**, because defaults can move between releases:
 - **Zero balance:** a member with a balance of 0 calls each model, and their balance doesn't move.
+- **WebM clips:** a WebM file (what a browser records) must come back 200, not 500
+  `count_token_failed`. `CountToken: "false"` in the compose file is what allows it. Its cost: a clip's
+  token figure in the usage log is 0, and the account's request count doesn't move. Who, key and
+  model are still logged.
 - **Slow first byte:** a streamed call whose upstream waits longer than 300 s before its first chunk
   still arrives whole.
 

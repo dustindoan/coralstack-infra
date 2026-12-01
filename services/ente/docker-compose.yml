@@ -25,7 +25,7 @@ services:
     # Upstream renamed its GitHub organisation from ente-io to ente, and
     # ghcr.io/ente-io stopped serving images (403, found 2026-12-01). ghcr.io/ente
     # serves these same digests.
-    image: ghcr.io/ente/server:latest@sha256:4367349f3dd6b95eb6f05620fe8dd17f09845b3a913bec5e273caa9f950e4f9c
+    image: ghcr.io/ente/server:latest@sha256:f8c33e9bc1d5b7079dcda51522dd9f4fb28d93bef8655d95be54a978acc43408
     container_name: ente-museum
     restart: unless-stopped
     depends_on:

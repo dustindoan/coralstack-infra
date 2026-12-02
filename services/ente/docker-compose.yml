@@ -60,7 +60,7 @@ services:
   # expose to members. Cast is deferred — no Caddy route for it during trial.
   ente-web:
     # Pinned by digest — see the note on ente-museum's image above.
-    image: ghcr.io/ente/web:latest@sha256:b042a654b9f34b3888070c93cc4da0ead6cb797655d62b14186071a492b18ec5
+    image: ghcr.io/ente/web:latest@sha256:4346ca1b572bb15de0a814f0682231ce569f78dcf25050d0838de57d0f7a6458
     container_name: ente-web
     restart: unless-stopped
     environment:

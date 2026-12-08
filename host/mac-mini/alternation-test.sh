@@ -9,7 +9,7 @@
 # Reads prompt_tokens_details.cached_tokens, which is oMLX's own report of how
 # much of the prompt it did not have to recompute.
 set -uo pipefail
-MODEL="${1:-Qwen3.8-27B-oQ4e-mtp}"
+MODEL="${1:-coral}"
 PORT="${2:-8000}"
 # Bytes of hex filler per conversation. ~1.965 tokens per byte, measured against
 # /tokenize, so 23407 ~= 46k tokens and 117000 ~= 230k. The model's own limit is

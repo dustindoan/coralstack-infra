@@ -57,7 +57,7 @@ services:
 
   # ─── Synapse ───────────────────────────────────────────────────────────────
   synapse:
-    image: ghcr.io/element-hq/synapse:v1.166.0
+    image: ghcr.io/element-hq/synapse:v1.167.0
     # Run as the admin uid, like the *arr services (PUID/PGID in .env).
     # The image declares no user, so it starts as root and its entrypoint
     # chowns /data to its own uid 991 — which fights setup.sh (1000) writing

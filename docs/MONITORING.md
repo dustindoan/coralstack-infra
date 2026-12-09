@@ -347,6 +347,13 @@ The check runs daily at 06:10 and reports drift when any of these hold:
 | Commits not pushed | **The dangerous one.** Work that exists only on this disk. |
 | Behind `origin/main` | Merged but not deployed — the other direction. |
 
+**Except when the newer commits change only what another box runs.** Renovate
+merges oMLX bumps by itself and the Mac mini installs them from `main`
+([MINI_UPGRADES.md](MINI_UPGRADES.md) §9). When every file the newer commits
+change is under `DRIFT_IGNORE_PATHS` (default `host/mac-mini/`), the check
+stays green and says how far behind it is. It asks GitHub's compare API which
+files changed, and any doubt leaves the finding in place.
+
 Untracked files are deliberately **not** flagged: the box legitimately carries
 gitignored per-service `.env` files, and alerting on those daily is how a
 monitor gets muted and stops being a monitor.
@@ -410,7 +417,8 @@ load-bearing: nothing in this container may ever write to Kuma's state.
 
 It is **read-only by construction** — it never fetches, checks out, or pushes.
 It reads local git state and asks origin a single `git ls-remote` question
-(anonymous, the repo is public), and the repo is mounted `:ro`. A monitor that
+(anonymous, the repo is public), plus, when the box is behind, GitHub's compare
+API which files changed (also anonymous). The repo is mounted `:ro`. A monitor that
 can mutate the deploy tree is a worse problem than the drift it watches.
 
 The rule this encodes isn't "never commit on the box" — during a live incident

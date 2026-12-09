@@ -9,9 +9,10 @@
 # ─── Why the repo is mounted read-only ───────────────────────────────────────
 # A monitor that can mutate the deploy tree is a worse problem than the drift
 # it watches. The check never fetches, checks out, or pushes: it reads local
-# git state and asks origin a single `git ls-remote` question. The repo is
-# public, so that needs no credentials — this container holds no secret beyond
-# its own push token.
+# git state and asks origin a single `git ls-remote` question, plus, when the
+# box is behind, GitHub's compare API which files changed. The repo is public,
+# so neither needs credentials — this container holds no secret beyond its own
+# push token.
 services:
   drift:
     build: .

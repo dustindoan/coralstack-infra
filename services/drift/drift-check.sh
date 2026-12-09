@@ -18,6 +18,18 @@
 # a worse problem than the drift it watches. That is also why the repo is
 # mounted `:ro`: a fetch would need to write to .git.
 #
+# BEHIND ONLY IN WHAT ANOTHER BOX RUNS IS NOT DRIFT. Renovate merges oMLX
+# version bumps by itself, and the Mac mini installs them from main
+# (docs/MINI_UPGRADES.md). Each one is a commit this box has not pulled, and
+# without this rule every oMLX release would hold this monitor red until
+# someone ran a `git pull` that changes nothing here. So when the box is
+# strictly behind, it asks one more anonymous question, GitHub's compare API:
+# which files do the newer commits change? If every one sits under
+# DRIFT_IGNORE_PATHS (default `host/mac-mini/`), the box is in sync for what it
+# runs, and the summary says how far behind it is. Any doubt — no answer, a
+# rename across the line, a list GitHub truncated — leaves the finding as it
+# was. Set DRIFT_IGNORE_PATHS empty to turn this off.
+#
 # ALSO WATCHES AUTOKUMA. Same question, one layer up: the repo declares a
 # monitor set, AutoKuma is what makes Kuma match it. On 2026-08-30 AutoKuma sat
 # disconnected for ~2 hours after Uptime Kuma was restarted — ~1,400 failed
@@ -54,11 +66,43 @@ MONITOR_DIR="${DRIFT_MONITOR_DIR:-$REPO/services/autokuma/monitors}"
 # Sync cycle is ~10s. 600s tolerates a restart or a slow reconcile without
 # crying wolf, while still catching a stall the same morning.
 STALE_AFTER="${DRIFT_AUTOKUMA_STALE_AFTER:-600}"
+# Space-separated path prefixes this box does not run. Empty turns the rule off.
+IGNORE_PATHS="${DRIFT_IGNORE_PATHS-host/mac-mini/}"
+# owner/name on GitHub; read from origin's URL when unset.
+GITHUB_REPO="${DRIFT_GITHUB_REPO:-}"
 
 log()  { echo "[drift] $*"; }
 warn() { echo "[drift] WARNING: $*" >&2; }
 
 FINDINGS=()
+NOTE=""
+
+# Prints how many commits HEAD ($1) is behind $2 when every file those commits
+# change lies under IGNORE_PATHS. Fails on anything else, including any doubt.
+behind_only_ignored() {  # head_sha remote_sha
+	local repo url json
+	[[ -n "${IGNORE_PATHS// /}" ]] || return 1
+	repo="$GITHUB_REPO"
+	if [[ -z "$repo" ]]; then
+		url="$(git remote get-url origin 2>/dev/null || true)"
+		[[ "$url" =~ github\.com[:/]([^/]+/[^/]+)$ ]] || return 1
+		repo="${BASH_REMATCH[1]%.git}"
+	fi
+	# base...head: status "ahead" means $2 descends from $1, so the box is
+	# strictly behind. per_page=1 trims the commit list; the file list, up to
+	# 300 files, comes with the first page regardless.
+	json="$(curl -fsS -m 20 -H 'Accept: application/vnd.github+json' \
+		"https://api.github.com/repos/$repo/compare/$1...$2?per_page=1" 2>/dev/null)" || return 1
+	# A file counts only if both its name and, for a rename, its old name are
+	# under a prefix: a file moved out of host/mac-mini/, or into it, is a
+	# change to something this box may run.
+	jq -er --arg p "$IGNORE_PATHS" '
+		($p | split(" ") | map(select(length > 0))) as $prefixes
+		| def ignored: . as $f | any($prefixes[]; . as $x | $f | startswith($x));
+		select(.status == "ahead" and (.files | length) > 0 and (.files | length) < 300)
+		| select(all(.files[]; (.filename | ignored) and ((.previous_filename // .filename) | ignored)))
+		| .ahead_by' <<<"$json" 2>/dev/null
+}
 
 # git refuses to operate in a directory owned by another user unless told the
 # repo is trusted. The mount is read-only, so this grants nothing.
@@ -103,6 +147,8 @@ else
 		if git merge-base --is-ancestor "$remote_sha" HEAD 2>/dev/null; then
 			ahead="$(git rev-list --count "$remote_sha"..HEAD 2>/dev/null || echo '?')"
 			FINDINGS+=("$ahead commit(s) NOT PUSHED — they exist only on this box")
+		elif n="$(behind_only_ignored "$head_sha" "$remote_sha")"; then
+			NOTE="origin/$EXPECTED_BRANCH is $n commit(s) ahead, changing only ${IGNORE_PATHS% }, which this box does not run"
 		elif git cat-file -e "$remote_sha^{commit}" 2>/dev/null && git merge-base --is-ancestor HEAD "$remote_sha" 2>/dev/null; then
 			behind="$(git rev-list --count HEAD.."$remote_sha" 2>/dev/null || echo '?')"
 			FINDINGS+=("$behind commit(s) behind origin/$EXPECTED_BRANCH — merged but not deployed")
@@ -161,13 +207,17 @@ else
 		STATUS=OK
 		extra=""
 		[[ -f "$akdb" ]] && extra=" + autokuma live"
-		SUMMARY="$LABEL: in sync with origin/$EXPECTED_BRANCH @ ${head_sha:0:7}${extra}"
+		if [[ -n "$NOTE" ]]; then
+			SUMMARY="$LABEL: in sync for what this box runs @ ${head_sha:0:7}; $NOTE${extra}"
+		else
+			SUMMARY="$LABEL: in sync with origin/$EXPECTED_BRANCH @ ${head_sha:0:7}${extra}"
+		fi
 	else
 		STATUS=DRIFT
 		# Join with "; ". Not `IFS='; '` + ${FINDINGS[*]} — that joins on only
 		# the FIRST character of IFS, which reads as "...expected 'main';1 commit".
 		joined="$(printf '%s; ' "${FINDINGS[@]}")"
-		SUMMARY="$LABEL: ${joined%; }"
+		SUMMARY="$LABEL: ${joined%; }${NOTE:+ ($NOTE)}"
 	fi
 fi
 

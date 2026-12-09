@@ -3,8 +3,9 @@
 How the Mac mini's inference server and its model change, and how to make both
 routine instead of a coding session each time.
 
-**Status:** built and tested on the mini 2026-12-08 (§4); decisions in §6. One
-open question, about the NUC's drift monitor, in §9.
+**Status:** built and tested on the mini 2026-12-08 (§4), live since
+2026-12-09; decisions in §6. The NUC's drift monitor ignores commits that
+change only `host/mac-mini/` (§9).
 
 ---
 
@@ -345,19 +346,30 @@ Two behaviours found along the way that the build has to respect:
 
 ---
 
-## 9. Open: the NUC's drift monitor
+## 9. The NUC's drift monitor and auto-merged pins (decided 2026-12-09)
 
-An auto-merged pin is a new commit on `main` that the NUC has not pulled, and
-the NUC's drift check (`services/drift/drift-check.sh`) reports exactly that,
-"1 commit(s) behind origin/main — merged but not deployed", until someone runs
-`git pull` there. So as built, every oMLX release that installs itself on the
-mini also turns the drift monitor red.
+An auto-merged pin is a new commit on `main` that the NUC has not pulled. The
+NUC's drift check (`services/drift/drift-check.sh`) used to report exactly
+that, "1 commit(s) behind origin/main — merged but not deployed", until someone
+ran `git pull` there, so every oMLX release that installed itself on the mini
+would also have turned the drift monitor red.
 
-Options, not decided:
+**Decided: the drift check stays green for commits that change only
+`host/mac-mini/`**, which the NUC never runs. When the box is strictly behind,
+the check asks GitHub's compare API, anonymously and read-only, which files the
+newer commits change. If all of them are under `host/mac-mini/`, it reports
+"in sync for what this box runs", and how many commits `main` is ahead. Any
+doubt keeps the old finding:
 
-- **The drift check stays green for commits that touch only `host/mac-mini/`.**
-  The NUC runs nothing from there. Telling which files a commit touched without
-  fetching needs one more read-only request, to GitHub's compare API.
-- **Accept it**: the red monitor is the reminder to pull.
-- **Turn auto-merge off again** and merge the Renovate PRs by hand: the mini
-  still upgrades itself the morning after a merge.
+- GitHub doesn't answer.
+- The box has diverged from `main`.
+- A file is renamed into or out of `host/mac-mini/`.
+- GitHub's list of files may be cut short (300 or more files).
+
+The next commit that changes anything else turns the monitor red as before,
+counting the mini-only commits with it. `DRIFT_IGNORE_PATHS` holds the
+prefixes; set it empty to turn the rule off.
+
+Rejected: treating the red monitor as the reminder to pull (a monitor that is
+red for a non-event gets ignored), and turning auto-merge off (it was the point
+of part one).

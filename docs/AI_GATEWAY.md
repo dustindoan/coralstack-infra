@@ -121,13 +121,17 @@ rerun three checks**, because defaults can move between releases:
 
 | Channel | Type | Base URL | Key | Models |
 | --- | --- | --- | --- | --- |
-| oMLX | OpenAI | `http://${MAC_MINI_IP}:8000` | `OMLX_API_KEY` | the mini's model ids |
+| oMLX | OpenAI | `http://${MAC_MINI_IP}:8000` | `OMLX_API_KEY` | `coral`, `coral-trial` |
 | verbatim | OpenAI | `http://verbatim:8000` | `VERBATIM_API_KEY` | `parakeet-tdt-0.6b-v2` |
 
 Channels also live in New API's database, so `setup.sh` reconciles them on every run.
-- **oMLX:** built. Its model list is read from oMLX's own `/v1/models` each time, so a model added
-  on the mini reaches the gateway on the next run, priced at zero. The key is the `OMLX_API_KEY`
-  Open WebUI already holds.
+- **oMLX:** built. It routes two fixed names, both priced at zero: `coral`, the house model, and
+  `coral-trial`, a model on trial. They are aliases the mini's models answer to, so changing the
+  house model is moving an alias on the mini, with nothing to re-run here, and a model downloaded
+  there reaches no one until it has one of these names. `coral-trial` stays admin-only in Open
+  WebUI, and `setup.sh` gives `coral` the entry that shows it to members
+  ([MINI_UPGRADES.md](MINI_UPGRADES.md), "What members see"). The key is the `OMLX_API_KEY` Open
+  WebUI already holds.
 - **verbatim:** built, when the box runs `services/verbatim/`. Its key comes from
   `services/verbatim/.env`; its model name is fixed by `verbatim`'s contract.
 

@@ -12,26 +12,34 @@
 # existing ~/.coralstack/ollama.env alone. See docs/MAC_MINI.md.
 set -euo pipefail
 
-log() { printf '\033[1;36m[mini-install]\033[0m %s\n' "$*"; }
-die() { printf '\033[1;31m[mini-install]\033[0m %s\n' "$*" >&2; exit 1; }
+log()  { printf '\033[1;36m[mini-install]\033[0m %s\n' "$*"; }
+warn() { printf '\033[1;33m[mini-install]\033[0m %s\n' "$*" >&2; }
+die()  { printf '\033[1;31m[mini-install]\033[0m %s\n' "$*" >&2; exit 1; }
 
 [[ $EUID -ne 0 ]] || die "do NOT run as root — these are user LaunchAgents and /Applications/Ollama.app is user-owned"
 [[ "$(uname -s)" == Darwin ]] || die "this installs launchd agents; it only makes sense on the Mac mini"
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 [[ -f "$HERE/ollama-reconcile.sh" ]] || die "can't find ollama-reconcile.sh — run this from the repo checkout"
+# The downloader, the launchd and admin-API helpers. Shared with the reconcile,
+# omlx-upgrade.sh and omlx-promote.sh; none of its functions exit, so every
+# call below that must not fail says `|| die`.
+# shellcheck source=mini-lib.sh
+. "$HERE/mini-lib.sh"
 
 UPGRADE=0
 INSTALL_OMLX=0
 FETCH_MODELS=0
+APPLY_SETTINGS=0
 CUTOVER=0
 for arg in "$@"; do
 	case "$arg" in
 		--upgrade-ollama) UPGRADE=1 ;;
 		--install-omlx)   INSTALL_OMLX=1 ;;
-		--fetch-omlx-models) FETCH_MODELS=1 ;;
+		--fetch-omlx-models) FETCH_MODELS=1; (( APPLY_SETTINGS )) || APPLY_SETTINGS=2 ;;
+		--apply-omlx-settings) APPLY_SETTINGS=1 ;;
 		--cutover)        CUTOVER=1 ;;
-		*) die "unknown argument: $arg (expected --upgrade-ollama, --install-omlx, --fetch-omlx-models or --cutover)" ;;
+		*) die "unknown argument: $arg (expected --upgrade-ollama, --install-omlx, --fetch-omlx-models, --apply-omlx-settings or --cutover)" ;;
 	esac
 done
 
@@ -45,25 +53,9 @@ PRIMARY="${PRIMARY:-ollama}"
 [[ "$PRIMARY" == omlx || "$PRIMARY" == ollama ]] \
 	|| die "MINI_PRIMARY_RUNTIME is '$PRIMARY' — expected omlx or ollama"
 
-# ─── The chunked downloader, shared by both runtimes ─────────────────────────
-# CHUNKED, BECAUSE A SINGLE LONG STREAM DOES NOT SURVIVE THIS PATH. Measured
-# from the mini, same interface, back to back:
-#   speed.cloudflare.com, one stream ....... 5.1  MB/s
-#   GitHub asset, one long stream .......... 0.35 MB/s, stalls dead
-#   GitHub asset, 8MB ranged request ....... 5.5  MB/s
-# So neither the link nor the CDN is slow — sustained single connections to it
-# degrade and then wedge. Short ranged requests do not.
-#
-# This also fixes resume, which `curl -C -` could NOT do here: each retry
-# re-requests the github.com URL, gets a FRESH signed redirect to
-# release-assets.githubusercontent.com, and that new URL answers 200 rather than
-# 206 — so curl truncated the output file to zero and started over, every time,
-# forever. Fetching explicit ranges sidesteps the whole problem: each chunk
-# follows its own redirect, and progress lands in .part on disk.
-#
-# It matters more for oMLX than it ever did for Ollama: the DMG is 792 MiB
-# against Ollama's 188, so this is ~100 chunks rather than ~24, and a path that
-# wedges mid-download is the difference between a few minutes and never.
+# The chunked downloader lives in mini-lib.sh, with the measurements behind it.
+# It matters more for oMLX than it ever did for Ollama: the DMG is ~380 MiB and
+# a model is tens of GB, against Ollama's 188 MB.
 #
 # ─── Stopping and starting Ollama ────────────────────────────────────────────
 # `pkill` IS NOT A DURABLE STOP, which the first cutover discovered the hard
@@ -119,31 +111,8 @@ stop_ollama() {
 	return 1
 }
 
-# ─── Replacing a launchd agent without racing it ─────────────────────────────
-# `launchctl bootstrap` straight after `bootout` fails with "Bootstrap failed:
-# 5: Input/output error" while the old job is still unloading — and a graceful
-# shutdown is not instant, so this is likely rather than rare for a server.
-#
-# That is how the third cutover attempt ended with NOTHING running: the bootout
-# succeeded, the bootstrap silently failed, the readiness wait correctly found
-# no server, and the fail-back fired. The bug was not the race, it was ignoring
-# bootstrap's exit status and calling it bootstrapped.
-#
-# load_agent <label> <plist>
-load_agent() {
-	local label="$1" plist="$2" uid; uid="$(id -u)"
-	launchctl bootout "gui/$uid/$label" 2>/dev/null || true
-	# Wait for it to actually be gone before trying to replace it.
-	local i
-	for i in $(seq 1 30); do
-		launchctl print "gui/$uid/$label" >/dev/null 2>&1 || break
-		sleep 1
-	done
-	launchctl print "gui/$uid/$label" >/dev/null 2>&1 \
-		&& die "$label is still loaded after 30s of bootout — check launchctl print gui/$uid/$label"
-	launchctl bootstrap "gui/$uid" "$plist" \
-		|| die "launchctl bootstrap of $label failed — the agent is NOT running"
-}
+# load_agent (mini-lib.sh) replaces a launchd agent without racing its
+# shutdown; see the comment there for the cutover it once broke.
 
 start_ollama() {
 	log "Re-enabling and starting Ollama"
@@ -154,67 +123,13 @@ start_ollama() {
 
 # Is oMLX actually answering? Used both by --cutover and before the closing
 # reconcile, because launchd having accepted the job is not the same thing.
+# Reads the key here rather than once at the top: omlx.env may not exist
+# until the block that writes it, further down.
 omlx_ready() {
-	local key port i
-	key="$(sed -n 's/^OMLX_API_KEY=//p' "$STATE/omlx.env" 2>/dev/null | head -1)"
-	port="$(sed -n 's/^OMLX_PORT=//p' "$STATE/omlx.env" 2>/dev/null | head -1)"
-	port="${port:-8000}"
-	for i in $(seq 1 60); do
-		curl -fsS -m 5 -o /dev/null -H "Authorization: Bearer $key" \
-			"http://127.0.0.1:${port}/v1/models" 2>/dev/null && return 0
-		sleep 3
-	done
-	return 1
-}
-
-# fetch_chunked <url> <final-path>
-fetch_chunked() {
-	local url="$1" final="$2"
-	local part="${final}.part"
-	local CHUNK=8000000
-	local total start stop code got
-
-	total="$(curl -fsIL -m 30 "$url" | tr -d '\r' | awk 'tolower($1)=="content-length:"{n=$2} END{print n}')"
-	[[ "$total" =~ ^[0-9]+$ ]] || die "could not determine the download size (content-length missing)"
-
-	# Already complete? Makes this idempotent per FILE, which is what lets the
-	# model fetch below be re-run after an interruption without re-pulling the
-	# shards it already has — 15 GB in three pieces, and only the unfinished
-	# one should cost anything.
-	if [[ -f "$final" ]] && (( $(stat -f %z "$final" 2>/dev/null || echo 0) == total )); then
-		log "already have $(basename "$final") ($((total / 1000000)) MB)"
-		return 0
-	fi
-
-	start=0
-	[[ -f "$part" ]] && start="$(stat -f %z "$part" 2>/dev/null || echo 0)"
-	(( start > total )) && { rm -f "$part"; start=0; }   # stale/corrupt partial
-	(( start > 0 )) && log "resuming at $((start / 1000000))MB"
-
-	while (( start < total )); do
-		stop=$(( start + CHUNK - 1 ))
-		(( stop >= total )) && stop=$(( total - 1 ))
-
-		# Require 206. A 200 here means the server ignored the Range and is
-		# sending the WHOLE file, which appended to .part would silently produce
-		# a corrupt archive that still unpacks far enough to look plausible.
-		code="$(curl -fL -s -m 120 --retry 5 --retry-all-errors --retry-delay 2 \
-			-r "${start}-${stop}" -o "${part}.chunk" -w '%{http_code}' "$url" || echo 000)"
-		[[ "$code" == 206 ]] || die "chunk at byte $start returned HTTP $code (expected 206) — re-run to resume"
-
-		got="$(stat -f %z "${part}.chunk" 2>/dev/null || echo 0)"
-		(( got == stop - start + 1 )) || die "chunk at byte $start was $got bytes, expected $(( stop - start + 1 )) — re-run to resume"
-
-		cat "${part}.chunk" >> "$part"
-		rm -f "${part}.chunk"
-		start=$(( start + got ))
-		printf '\r[mini-install] %s / %s MB' "$((start / 1000000))" "$((total / 1000000))"
-	done
-	echo
-
-	got="$(stat -f %z "$part" 2>/dev/null || echo 0)"
-	(( got == total )) || die "assembled $got bytes, expected $total — re-run to resume"
-	mv "$part" "$final"
+	OMLX_API_KEY="$(sed -n 's/^OMLX_API_KEY=//p' "$STATE/omlx.env" 2>/dev/null | head -1)"
+	local port; port="$(sed -n 's/^OMLX_PORT=//p' "$STATE/omlx.env" 2>/dev/null | head -1)"
+	OMLX_PORT="${port:-8000}"
+	omlx_wait_ready 180
 }
 
 # ─── Optional: upgrade the Ollama app to the pinned version ──────────────────
@@ -244,7 +159,7 @@ if (( UPGRADE )); then
 		url="https://github.com/ollama/ollama/releases/download/v${want}/Ollama-darwin.zip"
 
 		log "Downloading $url (chunked)"
-		fetch_chunked "$url" "$tmp/Ollama.zip"
+		fetch_chunked "$url" "$tmp/Ollama.zip" || die "download failed — re-run to resume"
 
 		ditto -x -k "$tmp/Ollama.zip" "$tmp/unpacked" || die "unzip failed (archive corrupt? delete it and re-run)"
 		[[ -d "$tmp/unpacked/Ollama.app" ]] || die "no Ollama.app in the downloaded archive"
@@ -290,8 +205,8 @@ if (( UPGRADE )); then
 fi
 
 # ─── Optional: install oMLX from its signed DMG ──────────────────────────────
-# Same shape as the Ollama upgrade above and for the same reason: this writes an
-# application bundle, so a human asks for it and the timer never does.
+# UNLIKE THE OLLAMA UPGRADE ABOVE, the daily timer does this too: oMLX upgrades
+# apply themselves when the pin on GitHub main moves (docs/MINI_UPGRADES.md).
 #
 # THE BUNDLE DOES NOT GO IN /Applications, on purpose. It contains a GUI app
 # with an in-app updater — the exact mechanism that left Ollama three minor
@@ -302,116 +217,27 @@ fi
 # be reached by a double-click or a Login Item, so "we never launch the app" is
 # a property of the install rather than a convention someone has to remember.
 # The reconcile reports a copy appearing in /Applications as a finding.
+#
+# The work is omlx-upgrade.sh's, the same script the daily reconcile runs when
+# the pin on GitHub main moves: download, signature and signer, flag check,
+# swap keeping oMLX.app.previous, restart, a one-token reply from `coral`, and
+# a rollback if that fails. This is the manual way in, and it installs the pin
+# in the versions.env beside this script — the reviewed copy.
 if (( INSTALL_OMLX )); then
 	want="$(sed -n 's/^OMLX_VERSION=//p' "$HERE/versions.env" | tr -d '"' | head -1)"
 	[[ -n "$want" ]] || die "no OMLX_VERSION in versions.env"
-	want_team="$(sed -n 's/^OMLX_TEAM_ID=//p' "$HERE/versions.env" | tr -d '"' | head -1)"
-	app="$STATE/oMLX.app"
-	have="$(defaults read "$app/Contents/Info" CFBundleShortVersionString 2>/dev/null || echo none)"
-
-	if [[ "$have" == "$want" ]]; then
-		log "oMLX already at $want — nothing to do"
-	else
-		log "Installing oMLX $have → $want"
-		tmp="$STATE/downloads"
-		mkdir -p "$tmp"
-		rm -rf "$tmp/omlx-unpacked"
-
-		# Upstream ships one DMG per macOS generation and they are NOT
-		# interchangeable — 0.7.0 carries macos15-sequoia and macos26-27. Pick
-		# by the running OS so this script is correct on either, rather than
-		# hardcoding the one the mini happens to run today (26.3).
-		osmajor="$(sw_vers -productVersion | cut -d. -f1)"
-		if (( osmajor >= 26 )); then
-			dmg_name="oMLX-${want}-macos26-27.dmg"
-		else
-			dmg_name="oMLX-${want}-macos15-sequoia.dmg"
-		fi
-		url="https://github.com/jundot/omlx/releases/download/v${want}/${dmg_name}"
-
-		log "Downloading $url (chunked, ~790MB)"
-		fetch_chunked "$url" "$tmp/$dmg_name"
-
-		# A DMG, not a zip, so mount-and-copy rather than `ditto -x -k`. The
-		# trap detaches even when a check below fails — a leaked mount means
-		# the next run cannot reuse the mountpoint and fails confusingly.
-		mnt="$tmp/omlx-mnt"
-		mkdir -p "$mnt"
-		# shellcheck disable=SC2064
-		trap "hdiutil detach '$mnt' >/dev/null 2>&1 || true" EXIT
-		hdiutil attach "$tmp/$dmg_name" -nobrowse -readonly -mountpoint "$mnt" >/dev/null \
-			|| die "could not mount $dmg_name (corrupt? delete it and re-run)"
-		[[ -d "$mnt/oMLX.app" ]] || die "no oMLX.app in the mounted image"
-
-		mkdir -p "$tmp/omlx-unpacked"
-		ditto "$mnt/oMLX.app" "$tmp/omlx-unpacked/oMLX.app" || die "copy out of the image failed"
-		hdiutil detach "$mnt" >/dev/null 2>&1 || true
-		trap - EXIT
-
-		# Verify BEFORE anything is installed and before the quarantine flag is
-		# cleared. A tampered or truncated download must not become the binary
-		# that answers on 0.0.0.0.
-		log "Verifying code signature"
-		codesign --verify --deep --strict "$tmp/omlx-unpacked/oMLX.app" \
-			|| die "code signature verification FAILED — refusing to install"
-		team="$(codesign -dv --verbose=4 "$tmp/omlx-unpacked/oMLX.app" 2>&1 | sed -n 's/^TeamIdentifier=//p')"
-		if [[ -n "$want_team" ]]; then
-			[[ "$team" == "$want_team" ]] \
-				|| die "signed by TeamIdentifier=$team, expected $want_team — refusing to install"
-			log "Signer matches the pin (TeamIdentifier=$team)"
-		else
-			log "Signed by TeamIdentifier=$team — put this in versions.env as OMLX_TEAM_ID to pin it"
-		fi
-
-		got="$(defaults read "$tmp/omlx-unpacked/oMLX.app/Contents/Info" CFBundleShortVersionString 2>/dev/null || echo unknown)"
-		[[ "$got" == "$want" ]] || die "image claims version $got, expected $want — refusing to install"
-
-		cli="$tmp/omlx-unpacked/oMLX.app/Contents/MacOS/omlx-cli"
-		[[ -x "$cli" ]] || die "no omlx-cli in the bundle at Contents/MacOS/omlx-cli"
-
-		# THE FLAGS ARE PART OF THE CONTRACT, so check they still exist before
-		# this becomes a KeepAlive agent. A flag upstream renamed would
-		# otherwise turn into a 30-second crash loop whose only symptom is a
-		# log file nobody is reading.
-		log "Checking the declared flags against omlx-cli serve --help"
-		help="$("$cli" serve --help 2>&1 || true)"
-		# Fall back to the top-level help if `serve --help` is not how this
-		# version spells it. Without this, an invocation change would fail the
-		# flag loop below and report every flag as missing, which points at
-		# entirely the wrong thing.
-		grep -q -- '--model-dir' <<<"$help" || help="$("$cli" --help 2>&1 || true)"
-		if ! grep -q -- '--model-dir' <<<"$help"; then
-			die "could not read a flag list from omlx-cli $want (tried 'serve --help' and '--help') — check the CLI by hand before installing"
-		fi
-		# Mirrors exactly what omlx-serve.sh passes. Keep the two in step: a
-		# flag checked here but not passed is noise, and one passed but not
-		# checked is the crash loop this exists to prevent.
-		for flag in --host --port --model-dir --paged-ssd-cache-dir \
-		            --paged-ssd-cache-max-size --hot-cache-max-size \
-		            --memory-guard --max-concurrent-requests
-		do
-			grep -q -- "$flag" <<<"$help" \
-				|| die "omlx-cli $want does not accept $flag — omlx-serve.sh needs updating before this can be installed"
-		done
-
-		log "Installing to $app"
-		if launchctl print "gui/$(id -u)/com.coralstack.omlx" >/dev/null 2>&1; then
-			log "Stopping the running oMLX agent first"
-			launchctl bootout "gui/$(id -u)/com.coralstack.omlx" 2>/dev/null || true
-			sleep 2
-		fi
-		rm -rf "$app"
-		ditto "$tmp/omlx-unpacked/oMLX.app" "$app" || die "install failed"
-
-		# Only after the signature checked out. curl sets com.apple.quarantine
-		# on the download and it propagates into the copy; left in place, the
-		# first exec of a quarantined binary is refused on a box with no GUI
-		# session to approve it.
-		xattr -dr com.apple.quarantine "$app" 2>/dev/null || true
-
-		log "Installed: $("$app/Contents/MacOS/omlx-cli" --version 2>&1 | head -1)"
-		rm -rf "$tmp/$dmg_name" "$tmp/omlx-unpacked"
-	fi
+	set +e
+	OMLX_STATE_DIR="$STATE" bash "$HERE/omlx-upgrade.sh" "$want"
+	rc=$?
+	set -e
+	case $rc in
+		# A person asked for this version, so a failure the reconcile recorded
+		# for it no longer stands: clear it, and the daily run may try again.
+		0) rm -f "$STATE/omlx-upgrade-failed" ;;
+		1) die "oMLX $want was not installed; the running version is untouched (see above)" ;;
+		2) die "oMLX $want failed its checks and was rolled back (see above)" ;;
+		*) die "oMLX $want failed and the rollback did not come up — NOTHING IS SERVING. See $STATE/logs/omlx.log" ;;
+	esac
 fi
 
 # ─── Optional: fetch the declared oMLX models from Hugging Face ──────────────
@@ -437,13 +263,9 @@ if (( FETCH_MODELS )); then
 	model_dir="$(sed -n 's/^OMLX_MODEL_DIR=//p' "$STATE/omlx.env" 2>/dev/null | tr -d '"' | head -1)"
 	model_dir="${model_dir:-$HOME/.omlx/models}"
 
-	while IFS= read -r line; do
-		line="${line%%#*}"
-		line="$(echo "$line" | tr -d '[:space:]')"
-		[[ -z "$line" ]] && continue
-		repo="${line%@*}"
-		rev="${line#*@}"
-		[[ "$repo" != "$line" ]] || die "no @revision in '$line' — pin a revision, never a branch"
+	declared="$(omlx_declared "$HERE/omlx-models.txt")" || die "omlx-models.txt has a line that cannot be read (above)"
+	while IFS=$'\t' read -r repo rev _settings; do
+		[[ -z "$repo" ]] && continue
 
 		log "Fetching $repo at $rev"
 		meta="$(curl -fsS -m 60 "https://huggingface.co/api/models/${repo}/revision/${rev}")" \
@@ -460,14 +282,43 @@ if (( FETCH_MODELS )); then
 			mkdir -p "$dest/$(dirname "$f")"
 			fetch_chunked \
 				"https://huggingface.co/${repo}/resolve/${full_rev}/${f}" \
-				"$dest/$f"
+				"$dest/$f" || die "download of $f failed — re-run to resume"
 		done < <(jq -r '.siblings[].rfilename' <<<"$meta")
 
 		# Written LAST, so an interrupted fetch leaves no sidecar and the
 		# reconcile reports an unverifiable model rather than a complete one.
 		printf '%s\n' "$full_rev" > "$dest/.coralstack-revision"
 		log "$repo complete at $full_rev"
-	done < "$HERE/omlx-models.txt"
+	done <<<"$declared"
+fi
+
+# ─── Optional: give the declared models their declared settings ──────────────
+# omlx-models.txt carries each model's settings on its line: the alias it
+# answers to (`coral`), and the ones that change how it loads — remote code,
+# speculative decoding, SSD offload. They live in the server's own
+# model_settings.json, which nothing else reconciles, so a fresh box or a
+# re-downloaded model would otherwise come up as a different model with the
+# same name. Run by --fetch-omlx-models after a fetch, or alone.
+#
+# ONLY WHAT DIFFERS IS SENT, and a person runs it: a load-time change unloads
+# the model, and the server refuses its requests until it has (409 "unload is
+# pending"). The reconcile reports drift and leaves the fixing to this.
+if (( APPLY_SETTINGS )); then
+	[[ -r "$STATE/omlx.env" ]] || die "no $STATE/omlx.env — run install.sh once first"
+	OMLX_API_KEY="$(sed -n 's/^OMLX_API_KEY=//p' "$STATE/omlx.env" | head -1)"
+	port="$(sed -n 's/^OMLX_PORT=//p' "$STATE/omlx.env" | head -1)"
+	OMLX_PORT="${port:-8000}"
+	model_dir="$(sed -n 's/^OMLX_MODEL_DIR=//p' "$STATE/omlx.env" | tr -d '"' | head -1)"
+	model_dir="${model_dir:-$HOME/.omlx/models}"
+	if omlx_apply_declared "$HERE/omlx-models.txt" "$model_dir"; then
+		:
+	elif (( APPLY_SETTINGS == 2 )); then
+		# Implied by a fetch, on what may be a fresh box whose server this
+		# script has not started yet. Not a reason to stop the install.
+		warn "the declared settings were not applied — once oMLX is serving, run: bash $HERE/install.sh --apply-omlx-settings"
+	else
+		die "not every declared setting could be applied (above)"
+	fi
 fi
 
 # ─── The Ollama environment agent ────────────────────────────────────────────
@@ -489,7 +340,7 @@ sed "s|__HOME__|$HOME|g" "$HERE/com.ollama.host.plist.template" > "$AGENTS/com.o
 # `launchctl load` no longer runs RunAtLoad reliably on modern macOS; bootstrap
 # into the GUI domain instead. bootout first so a re-run replaces cleanly.
 if [[ "$PRIMARY" == ollama ]]; then
-	load_agent com.ollama.host "$AGENTS/com.ollama.host.plist"
+	load_agent com.ollama.host "$AGENTS/com.ollama.host.plist" || die "the Ollama env agent is not loaded"
 	launchctl kickstart -k "gui/$(id -u)/com.ollama.host"  # simulate a fresh login
 else
 	launchctl bootout "gui/$(id -u)/com.ollama.host" 2>/dev/null || true
@@ -497,8 +348,13 @@ else
 fi
 
 # ─── The reconcile agent ─────────────────────────────────────────────────────
-log "Installing the reconcile script and its declared state"
+log "Installing the reconcile script, the oMLX tools and the declared state"
 install -m 0755 "$HERE/ollama-reconcile.sh" "$STATE/ollama-reconcile.sh"
+# The reconcile runs omlx-upgrade.sh when the pin moves; both source the lib.
+# omlx-promote.sh is the person's tool at the end of a model trial.
+install -m 0644 "$HERE/mini-lib.sh"         "$STATE/mini-lib.sh"
+install -m 0755 "$HERE/omlx-upgrade.sh"     "$STATE/omlx-upgrade.sh"
+install -m 0755 "$HERE/omlx-promote.sh"     "$STATE/omlx-promote.sh"
 install -m 0644 "$HERE/models.txt"          "$STATE/models.txt"
 install -m 0644 "$HERE/omlx-models.txt"     "$STATE/omlx-models.txt"
 install -m 0644 "$HERE/versions.env"        "$STATE/versions.env"
@@ -560,7 +416,7 @@ sed "s|__HOME__|$HOME|g" "$HERE/com.coralstack.omlx.plist.template" \
 log "Installing the reconcile LaunchAgent (daily 06:35)"
 sed "s|__HOME__|$HOME|g" "$HERE/com.coralstack.ollama-reconcile.plist.template" \
 	> "$AGENTS/com.coralstack.ollama-reconcile.plist"
-load_agent com.coralstack.ollama-reconcile "$AGENTS/com.coralstack.ollama-reconcile.plist"
+load_agent com.coralstack.ollama-reconcile "$AGENTS/com.coralstack.ollama-reconcile.plist" || die "the reconcile agent is not loaded"
 
 # ─── Which runtime actually serves ───────────────────────────────────────────
 # ONE RULE GOVERNS THIS WHOLE BLOCK: nothing here stops Ollama without being
@@ -597,7 +453,10 @@ if [[ "$PRIMARY" == omlx ]]; then
 		# prevent, so refuse rather than create it.
 		stop_ollama || die "refusing to start oMLX while Ollama is still running — both runtimes do not fit in 48 GB"
 
-		load_agent com.coralstack.omlx "$AGENTS/com.coralstack.omlx.plist"
+		if ! load_agent com.coralstack.omlx "$AGENTS/com.coralstack.omlx.plist"; then
+			start_ollama
+			die "cutover aborted: the oMLX agent did not load. Ollama restored."
+		fi
 
 		# WAIT FOR IT TO ACTUALLY SERVE, AND FAIL BACK IF IT DOES NOT.
 		# The first version of this reported success the moment launchd
@@ -662,7 +521,7 @@ if [[ "$PRIMARY" == omlx ]]; then
 		log "oMLX is already serving — leaving it running"
 	else
 		log "Nothing resident in Ollama — starting the oMLX agent"
-		load_agent com.coralstack.omlx "$AGENTS/com.coralstack.omlx.plist"
+		load_agent com.coralstack.omlx "$AGENTS/com.coralstack.omlx.plist" || die "the oMLX agent is not loaded"
 		omlx_ready || warn "oMLX did not answer within 180s — see $STATE/logs/omlx.log"
 	fi
 else
@@ -706,7 +565,10 @@ Installed. Verify:
 The report above lists what's out of sync. To act on it:
   bash $STATE/ollama-reconcile.sh --apply      # fetch declared-but-missing models
   bash $HERE/install.sh --upgrade-ollama       # upgrade Ollama to the pinned version
-  bash $HERE/install.sh --install-omlx         # install oMLX from its signed DMG
+  bash $HERE/install.sh --install-omlx         # install oMLX now (the timer does it too)
+  bash $HERE/install.sh --fetch-omlx-models    # download the declared models, apply their settings
+  bash $HERE/install.sh --apply-omlx-settings  # only apply the declared settings
+  bash $STATE/omlx-promote.sh coral            # end of a model trial: the line to commit
 
 Declared primary runtime: $PRIMARY (MINI_PRIMARY_RUNTIME in versions.env).
   bash $HERE/install.sh --cutover              # stop Ollama, start oMLX

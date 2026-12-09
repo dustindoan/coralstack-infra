@@ -69,7 +69,8 @@
         "AN 'rc' TAG IS THIS PROJECT'S CURRENT RELEASE. Measured 2026-10-16: GitHub's releases/latest returns v0.7.1rc1 with prerelease=false and draft=false, and the project's homepage download button points at releases/latest. So rc builds are the release train, not something to filter out.",
         "THIS RULE PREVIOUSLY GOT THAT BACKWARDS, and the failure would have been silent. It used `versioning: semver` plus ignoreUnstable to exclude 'unstable' tags, on the reading that prerelease=false on an rc tag was upstream mislabelling. But '0.7.1rc1' is not valid semver, so Renovate could not parse it and skipped it — which does not mean 'wait for a stable release', it means this dependency goes quiet and host/mac-mini/versions.env sits on an old pin while every check reports green. That is the same shape as the four months this repo spent not hearing about Ollama, arrived at from the opposite direction.",
         "pep440 understands '0.7.1rc1' as a prerelease of 0.7.1, so the pin can track the release train. ignoreUnstable is therefore OFF — with it on, pep440 would correctly identify rc tags as prereleases and skip exactly the releases we want. allowedVersions excludes .dev builds instead, which are genuine between-release snapshots (v0.7.1.dev1 and .dev2 both also report prerelease=false, so the GitHub flag cannot make this distinction either).",
-        "minimumReleaseAge 7 days rather than the repo-wide 3. This project ships frequently and a regression lands on the one service members notice immediately; a week of other people's bug reports is cheap insurance. It also keeps a fast-moving dependency from eating slots in a PR cap this repo has already been starved by once."
+        "minimumReleaseAge 7 days rather than the repo-wide 3. This project ships frequently and a regression lands on the one service members notice immediately; a week of other people's bug reports is cheap insurance. It also keeps a fast-moving dependency from eating slots in a PR cap this repo has already been starved by once.",
+        "AUTOMERGED, the one dependency in this repo that is (decided 2026-12-08, docs/MINI_UPGRADES.md). Merging is what installs it: the mini's daily reconcile reads OMLX_VERSION from main and runs omlx-upgrade.sh, which refuses a build not signed by OMLX_TEAM_ID, restarts only when the server is idle, and rolls back if the house model `coral` gives no reply. The week's wait above is the review. ignoreTests because this repo has no CI on this path, and Renovate otherwise waits forever for checks that never report; platformAutomerge off so Renovate merges itself rather than depending on GitHub's auto-merge setting."
       ],
       "matchPackageNames": ["jundot/omlx"],
       "labels": ["dependencies", "mac-mini"],
@@ -78,7 +79,11 @@
       "ignoreUnstable": false,
       "allowedVersions": "!/\\.dev/",
       "minimumReleaseAge": "7 days",
-      "extractVersion": "^v(?<version>.*)$"
+      "extractVersion": "^v(?<version>.*)$",
+      "automerge": true,
+      "automergeType": "pr",
+      "platformAutomerge": false,
+      "ignoreTests": true
     },
     {
       "description": "Stateful / identity-critical services: never batch, call them out loudly. A bad update here is a trust event — read the release notes before merging, snapshot/backup before deploying.",

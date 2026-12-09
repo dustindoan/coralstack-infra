@@ -107,6 +107,7 @@ So the risk tiering inverts here, deliberately:
 | --- | --- | --- |
 | Pull a new model / image | human-gated merge + manual deploy | **auto-applied** — additive, reversible, cheap |
 | Upgrade the runtime (Ollama app / stateful service) | human-gated | **report + alert only** — needs a binary swap, so a human decides |
+| Upgrade oMLX, the runtime that serves | — | **auto-applied** since 2026-12-08, when idle, tested, rolled back on failure — [below](#why-the-omlx-upgrade-is-automatic) |
 | Remove something | human-gated | **never automatic** — `--prune` is a manual verb |
 
 ### Why removal is never automatic
@@ -137,7 +138,31 @@ staged-update check.
 
 This is the same line [DEPLOY_ARCHITECTURE.md](DEPLOY_ARCHITECTURE.md) §4 draws
 for the NUC — **pull, never push** — held one notch tighter for anything that
-rewrites an executable.
+rewrites an executable. oMLX is the one exception.
+
+### Why the oMLX upgrade is automatic
+
+Decided 2026-12-08, after the third oMLX upgrade in two months was worked
+through by hand in a coding session ([MINI_UPGRADES.md](MINI_UPGRADES.md)). Every
+reason above still holds for Ollama. oMLX differs in the three ways that made a
+timer unsafe there:
+
+- **It can be tested.** Ollama's GUI app gave a timer nothing to check but a
+  version string. oMLX is a plain server under launchd, so `omlx-upgrade.sh`
+  restarts it on the new bundle and asks the house model `coral` for one
+  token. No reply within five minutes puts the old bundle back.
+- **It can be undone.** The previous bundle stays as `oMLX.app.previous`, and
+  the swap is two renames on one volume. A version that failed is recorded and
+  not retried until the pin moves, so a broken release costs one restart, not
+  one a day.
+- **The pin is reviewed before it is applied.** Renovate waits a week after a
+  release, then merges; the daily reconcile reads `OMLX_VERSION` from GitHub
+  `main` and waits for the server to be idle. Only the version comes from the
+  network. The signer, `OMLX_TEAM_ID`, comes from the reviewed copy on the box,
+  so a pin pointed at anyone else's build is refused before anything changes.
+
+`OMLX_AUTO_UPGRADE=0` in `~/.coralstack/omlx.env` turns it off, leaving the
+version skew a finding and `install.sh --install-omlx` the way in.
 
 ## What's in `host/mac-mini/`
 
@@ -146,11 +171,14 @@ rewrites an executable.
 | `versions.env` | the Ollama version pin. Committed (not gitignored) so **Renovate can read it** — `renovate.json` has a custom manager pointing the `github-releases` datasource at `ollama/ollama`. |
 | `models.txt` | the declared model set, one tag per line, `#` comments. |
 | `com.ollama.host.sh` / `.plist` | the five `OLLAMA_*` env vars + the Login-Item race self-heal, verbatim from Phase 4c. |
-| `ollama-reconcile.sh` | compares declared vs actual; pulls missing models; reports version skew, a **staged-but-unapplied update**, and undeclared models; pushes to Uptime Kuma. |
+| `ollama-reconcile.sh` | compares declared vs actual; pulls missing models; reports version skew, a **staged-but-unapplied update**, and undeclared models; installs the oMLX version pinned on `main`; reports which model is `coral` and any settings drift; pushes to Uptime Kuma. |
+| `mini-lib.sh` | the helpers the scripts here share: the chunked downloader, the launchd loader, the oMLX admin-API calls, and the `omlx-models.txt` parser. Sourced, never run; nothing in it exits. |
+| `omlx-upgrade.sh` | installs one oMLX version: signature and signer, flag check, swap keeping the previous bundle, restart, a one-token reply from `coral`, rollback. Run by the reconcile and by `install.sh --install-omlx`. |
+| `omlx-promote.sh` | the end of a model trial: checks every file of the model behind an alias against Hugging Face and prints its `omlx-models.txt` line. |
 | `com.coralstack.ollama-reconcile.plist` | launchd timer — runs the reconcile daily. |
 | `install.sh` | installs all of the above onto the mini. Idempotent. |
 | `ollama.env.example` | the runtime config (`HEALTHCHECK_URL`, paths) — copied to a gitignored local file at install. |
-| `omlx-models.txt` | the declared oMLX model set, as `repo@revision`. A separate file from `models.txt` because Ollama tags and Hugging Face revisions are different identifier spaces that reconcile differently. |
+| `omlx-models.txt` | the declared oMLX model set, as `repo@revision` followed by each model's settings (`model_alias=coral mtp_enabled=true ...`). A separate file from `models.txt` because Ollama tags and Hugging Face revisions are different identifier spaces that reconcile differently. |
 | `omlx-serve.sh` | the `omlx-cli serve --headless` flags, with a justification each. The oMLX counterpart of `com.ollama.host.sh`, and much smaller because it needs none of its workarounds. |
 | `com.coralstack.omlx.plist` | launchd agent for the server itself — `RunAtLoad` + `KeepAlive`, the shape Ollama's GUI app could never have. |
 | `omlx.env.example` | oMLX's runtime config (`OMLX_API_KEY`, model and cache paths) — copied to a gitignored local file at install, with the key generated there. |
@@ -540,6 +568,13 @@ multi-file ranged download whose integrity and provenance we establish
 ourselves, the downloader lives in `install.sh`, and 15 GB deserves a human in
 the room. So the timer reports; a person fetches.
 
+Since 2026-12-08 a model is chosen in the oMLX dashboard rather than in this
+file ([MINI_UPGRADES.md](MINI_UPGRADES.md)), and the file catches up afterwards:
+`omlx-promote.sh coral` checks every file against Hugging Face's hashes, writes
+the sidecar, and prints the line to commit, settings included. A download
+through the dashboard leaves Hugging Face's own record of the revision, which
+is what the script reads.
+
 ### How Open WebUI and the client reach it
 
 Open WebUI stays the front door. It gains an OpenAI-compatible connection to
@@ -581,6 +616,15 @@ it; a stray `/Applications/oMLX.app`; the agent loaded and `/v1/models`
 answering; `auth.allow_unauthenticated_inference` in `settings.json`, the one
 setting that would turn the keyed LAN bind into an open one; declared models
 present at the pinned revision; and the SSD cache against its cap.
+
+Added 2026-12-08: the oMLX pin is read from GitHub `main` and, with `--apply`,
+installed (see [Why the oMLX upgrade is automatic](#why-the-omlx-upgrade-is-automatic));
+a finding when no model answers to `coral`, and a note when the one that does
+is not the one `omlx-models.txt` names; and a finding when a declared model
+runs with settings other than its line says. Drift is reported, never fixed:
+a load-time setting unloads the model, so `install.sh --apply-omlx-settings`
+is a person's call. The green message names the version and the model, e.g.
+`omlx 0.8.6rc1 serving (coral = Qwen4-35B-A3B-oQ4e-mtp@b2ba2a3)`.
 
 Two existing behaviours had to change, and both were latent bugs that only a
 second runtime exposed:

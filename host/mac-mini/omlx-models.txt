@@ -1,5 +1,17 @@
 # Declared model set for oMLX on the Mac mini — one Hugging Face repo per line
-# as `repo@revision`.
+# as `repo@revision`, then the model's settings as `setting=value`:
+#
+#   <org>/<name>@<revision>  model_alias=coral  mtp_enabled=true ...
+#
+# The settings are oMLX's own per-model settings, by the names its admin API
+# uses. `install.sh --fetch-omlx-models` applies them after a download and
+# `--apply-omlx-settings` applies them alone; the daily reconcile reports a
+# model running with different ones. A value is read as JSON when it is JSON
+# (true, false, numbers) and as text otherwise.
+#
+# AT THE END OF A MODEL TRIAL, don't write a line by hand: run
+# `~/.coralstack/omlx-promote.sh coral` on the mini. It checks every file
+# against Hugging Face and prints the line (docs/MINI_UPGRADES.md).
 #
 # WHY A SECOND FILE rather than more lines in models.txt: these are not Ollama
 # tags and they do not reconcile the same way. An Ollama tag is resolved by the
@@ -37,10 +49,7 @@
 # 418 s; a 231k-token conversation read cold in 310 s, peaking at 36.9 GB of the
 # 42 GB ceiling. Full numbers in docs/MINI_UPGRADES.md.
 #
-# IT NEEDS THREE MODEL SETTINGS, AND NOTHING IN THIS REPO APPLIES THEM YET. oMLX
-# keeps per-model settings in its own file on the mini, so a rebuilt mini must
-# set these by hand (dashboard -> model settings) until the declared-settings
-# file in docs/MINI_UPGRADES.md exists:
+# IT NEEDS THREE MODEL SETTINGS, on its line below:
 #
 #   trust_remote_code      on  its tokenizer and chat template ship as Python in
 #                              the repo. The four files were read 2026-12-08:
@@ -51,10 +60,12 @@
 #   mtp_enabled            on  Lightning MTP. DFlash, the alternative, measured
 #                              slower on prose on this box.
 #
-# plus the alias `coral`, the only name any client uses.
+# plus the alias `coral`, the only name any client uses. Without them it is a
+# different model with the same weights: oMLX keeps these in its own file on the
+# mini, and a re-download or a rebuilt mini starts from defaults.
 #
 # 35.2 GB download. Needs oMLX 0.8.5 or later.
 #
 # FALLBACK if it disappoints: Jundot/Qwen3.8-27B-oQ4e-mtp@836759e (16 GB, the
 # author's 2026-11-19 re-quantization of the model this replaced).
-mlx-community/Qwen4-35B-A3B-oQ4e-mtp@b2ba2a33
+mlx-community/Qwen4-35B-A3B-oQ4e-mtp@b2ba2a33 model_alias=coral trust_remote_code=true qwen4_ple_ssd_offload=true mtp_enabled=true

@@ -32,13 +32,25 @@
 # update costs nothing (HARDWARE_FAILURE.md: "AI chat only ... nothing else
 # depends on it"), so pulling models is automatic here in a way it never is on
 # the NUC. Rewriting an executable and deleting data are not:
-#   --apply        pull declared-but-missing models.       ← what the timer runs
+#   --apply        pull declared-but-missing Ollama models, and bring oMLX to
+#                  the version pinned on GitHub main.     ← what the timer runs
 #   (default)      report only; change nothing.
 #   --prune        remove undeclared models. MANUAL ONLY — a 17 GB re-pull is a
 #                  slow mistake to undo, and "undeclared" can just mean someone
 #                  is mid-experiment and hasn't committed yet.
 #   Upgrading Ollama itself is never done here. It replaces /Applications/
 #   Ollama.app; a human runs `install.sh --upgrade-ollama`.
+#
+# oMLX IS THE EXCEPTION, decided 2026-12-08 (docs/MINI_UPGRADES.md): its
+# upgrades apply themselves. Renovate merges a new pin after a week's wait, and
+# the next morning this installs it — only when the server is idle, only a
+# build signed by the pinned developer, and with a one-token reply from the
+# house model `coral` as the test. A version that fails is rolled back and not
+# tried again until the pin moves. omlx-upgrade.sh does the work.
+#
+# It also reports which model answers to `coral` and whether the repo pins it,
+# and whether each declared model runs with its declared settings. Model
+# changes stay with a person: see omlx-promote.sh.
 #
 # ALERTING: pushes up/down + a one-line reason to an Uptime Kuma push monitor,
 # same contract as services/smart/smart-check.sh and services/drift/
@@ -71,6 +83,8 @@ for arg in "$@"; do
 done
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+# shellcheck source=mini-lib.sh
+. "$HERE/mini-lib.sh"
 
 # Config file is optional — the script must run straight from a repo checkout
 # with no install, which is how you test it before touching the box.
@@ -108,7 +122,14 @@ PRIMARY="$(sed -n 's/^MINI_PRIMARY_RUNTIME=//p' "$VERSIONS_FILE" 2>/dev/null | t
 PRIMARY="${PRIMARY:-ollama}"
 
 OMLX_APP="${OMLX_APP:-$HOME/.coralstack/oMLX.app}"
+OMLX_STATE="$(dirname "$OMLX_APP")"
 OMLX_PORT="${OMLX_PORT:-8000}"
+
+# Where the oMLX pin is read from: main, as merged, not the copy install.sh
+# left beside this script. Public repo, so no credentials. OMLX_AUTO_UPGRADE=0
+# in omlx.env turns the automatic upgrade off and leaves the skew a finding.
+OMLX_PIN_URL="${OMLX_PIN_URL:-https://raw.githubusercontent.com/dustindoan/coralstack-infra/main/host/mac-mini/versions.env}"
+OMLX_AUTO_UPGRADE="${OMLX_AUTO_UPGRADE:-1}"
 
 # The Mac app's CLI. Not on a non-interactive SSH PATH, which is its own small
 # trap: `ssh mini ollama list` fails with "command not found" on a box where
@@ -122,11 +143,13 @@ if [[ -z "$OLLAMA_BIN" ]]; then
 fi
 
 FINDINGS=()
-# Things this run REPAIRED. They belong in the report so the repair is visible,
-# but they are not findings: a self-healing condition must not hold the monitor
-# down, or it becomes permanent red and stops meaning anything.
+# Things this run REPAIRED or CHANGED, and things worth knowing that need no
+# one to act today. They belong in the report so they are visible, but they
+# are not findings: a self-healing condition must not hold the monitor down,
+# or it becomes permanent red and stops meaning anything.
 NOTES=()
 PULLED=()
+CORAL=""   # which model answers to `coral`, for the summary line
 
 # ─── 1. Runtime ──────────────────────────────────────────────────────────────
 # PRESENT (the binary exists) and LIVE (the server answers) are now separate.
@@ -367,11 +390,65 @@ if [[ ! -x "$OMLX_CLI" ]]; then
 		FINDINGS+=("oMLX is the declared primary but is not installed at $OMLX_APP — run install.sh --install-omlx")
 	fi
 else
-	# 7. Version vs the pin. Read from the bundle, so it needs no live server.
-	want_omlx="$(sed -n 's/^OMLX_VERSION=//p' "$VERSIONS_FILE" 2>/dev/null | tr -d '"' | head -1)"
+	# 7. Version vs the pin — and with --apply, the upgrade.
+	#
+	# THE PIN COMES FROM GITHUB MAIN. That is the whole mechanism by which oMLX
+	# upgrades apply themselves: Renovate moves OMLX_VERSION on main, and this
+	# notices the next morning. ONLY THE VERSION comes from the network. The
+	# signer the build must carry comes from the reviewed copy beside
+	# omlx-upgrade.sh, so a pin pointed at anyone else's build is refused
+	# there. If GitHub does not answer, the local copy is the pin for today.
 	have_omlx="$(defaults read "$OMLX_APP/Contents/Info" CFBundleShortVersionString 2>/dev/null || echo unknown)"
+	want_omlx="$(sed -n 's/^OMLX_VERSION=//p' "$VERSIONS_FILE" 2>/dev/null | tr -d '"' | head -1)"
+	if [[ "$OMLX_AUTO_UPGRADE" == 1 ]]; then
+		main_pin="$(curl -fsS -m 15 "$OMLX_PIN_URL" 2>/dev/null | sed -n 's/^OMLX_VERSION=//p' | tr -d '"[:space:]' | head -1)"
+		if [[ "$main_pin" =~ ^[0-9]+\.[0-9]+\.[0-9]+[A-Za-z0-9.]*$ ]]; then
+			want_omlx="$main_pin"
+		else
+			NOTES+=("could not read the oMLX pin from GitHub, so compared with the installed copy")
+		fi
+	fi
+
+	# A VERSION THAT FAILED IS NOT TRIED AGAIN until the pin moves past it.
+	# Each attempt restarts the server and takes chat down for a minute or
+	# two; a broken release retried every morning would do that daily.
+	# `install.sh --install-omlx` is the manual retry, and clears this.
+	failed_mark="$OMLX_STATE/omlx-upgrade-failed"
+	failed=""
+	[[ -r "$failed_mark" ]] && failed="$(head -1 "$failed_mark")"   # "<version> <date>"
+
 	if [[ -n "$want_omlx" && "$have_omlx" != "$want_omlx" ]]; then
-		FINDINGS+=("oMLX $have_omlx, repo pins $want_omlx — run install.sh --install-omlx")
+		# Waiting for idle only means something when there is a server to be
+		# busy. One that is down has no requests to interrupt.
+		agent_up=0
+		launchctl print "gui/$(id -u)/com.coralstack.omlx" >/dev/null 2>&1 \
+			&& omlx_get /v1/models >/dev/null && agent_up=1
+		if (( ! APPLY )) || [[ "$OMLX_AUTO_UPGRADE" != 1 ]]; then
+			FINDINGS+=("oMLX $have_omlx, repo pins $want_omlx — run install.sh --install-omlx")
+		elif [[ "${failed%% *}" == "$want_omlx" ]]; then
+			FINDINGS+=("oMLX $want_omlx failed its checks on ${failed#* } and was rolled back; staying on $have_omlx (retry: install.sh --install-omlx)")
+		elif (( agent_up )) && ! omlx_wait_idle 900; then
+			# Not a finding: nothing is wrong, the household is using it.
+			NOTES+=("oMLX $want_omlx is pinned but the server stayed busy for 15 minutes; trying again tomorrow")
+		else
+			log "upgrading oMLX $have_omlx → $want_omlx"
+			errf="$(mktemp)"
+			OMLX_STATE_DIR="$OMLX_STATE" bash "$HERE/omlx-upgrade.sh" "$want_omlx" 2>"$errf"
+			rc=$?
+			cat "$errf" >&2
+			why="$(tail -1 "$errf" | sed 's/^\[omlx-upgrade\] //' | cut -c1-120)"
+			rm -f "$errf"
+			case $rc in
+				0)	NOTES+=("upgraded oMLX $have_omlx → $want_omlx")
+					rm -f "$failed_mark"
+					have_omlx="$want_omlx" ;;
+				1)	# Usually a download that did not finish: tomorrow's run resumes it.
+					FINDINGS+=("oMLX $want_omlx was not installed ($why); still on $have_omlx, retrying tomorrow") ;;
+				2)	printf '%s %s\n' "$want_omlx" "$(date +%F)" > "$failed_mark"
+					FINDINGS+=("oMLX $want_omlx failed its checks once installed and was rolled back to $have_omlx") ;;
+				*)	FINDINGS+=("oMLX $want_omlx failed AND the rollback to $have_omlx did not come up — NOTHING IS SERVING; see ~/.coralstack/logs/omlx.log") ;;
+			esac
+		fi
 	fi
 
 	# 8. Is it answering? Only when it is meant to be.
@@ -409,13 +486,12 @@ else
 	# download whose integrity and provenance we have to establish ourselves,
 	# and the downloader lives in install.sh where a human is present for 15 GB.
 	# So: `install.sh --fetch-omlx-models` is the verb, and this only notices.
+	declared=""
 	if [[ -r "$OMLX_MODELS_FILE" ]]; then
-		while IFS= read -r line; do
-			line="${line%%#*}"
-			line="$(echo "$line" | tr -d '[:space:]')"
-			[[ -z "$line" ]] && continue
-			repo="${line%@*}"
-			rev="${line#*@}"
+		declared="$(omlx_declared "$OMLX_MODELS_FILE")" \
+			|| FINDINGS+=("a line in omlx-models.txt cannot be read — see the reconcile log")
+		while IFS=$'\t' read -r repo rev _settings; do
+			[[ -z "$repo" ]] && continue
 			dir="$OMLX_MODEL_DIR/$repo"
 			if [[ ! -d "$dir" ]]; then
 				FINDINGS+=("declared but not downloaded: $repo — run install.sh --fetch-omlx-models")
@@ -430,9 +506,54 @@ else
 				[[ "$on_disk" == "$rev"* || "$rev" == "$on_disk"* ]] \
 					|| FINDINGS+=("$repo is at revision $on_disk, repo pins $rev")
 			fi
-		done < "$OMLX_MODELS_FILE"
+		done <<<"$declared"
 	elif [[ "$PRIMARY" == omlx ]]; then
 		FINDINGS+=("no omlx-models.txt at $OMLX_MODELS_FILE — cannot reconcile the model set")
+	fi
+
+	# 10b. Settings, and the two names. Only with a server to ask.
+	if [[ "$PRIMARY" == omlx ]] && live="$(omlx_get /admin/api/models)"; then
+		# DECLARED SETTINGS ARE REPORTED, NEVER FIXED HERE. Changing a load-time
+		# setting unloads the model, and the server refuses its requests until
+		# it has (409 "unload is pending", seen 2026-12-08). That is a person's
+		# call, made with install.sh --apply-omlx-settings. The alias is left
+		# out of this comparison: which model answers to `coral` is reported
+		# below in its own terms.
+		while IFS=$'\t' read -r repo rev want_settings; do
+			[[ -z "$repo" ]] && continue
+			id="$(omlx_model_id "$live" "$OMLX_MODEL_DIR/$repo")"
+			[[ -n "$id" ]] || continue   # not on disk, reported above
+			drift="$(jq -r --argjson w "$want_settings" --arg id "$id" '
+				([.models[] | select(.id == $id)][0].settings) as $h
+				| $w | del(.model_alias) | to_entries
+				| map(select($h[.key] != .value) | "\(.key) is \($h[.key]), not \(.value)")
+				| join(", ")' <<<"$live" 2>/dev/null)"
+			[[ -z "$drift" ]] \
+				|| FINDINGS+=("$id: $drift — run install.sh --apply-omlx-settings")
+		done <<<"$declared"
+
+		# WHICH MODEL IS `coral`. The gateway routes that name and members see
+		# only that name, so no model answering to it means no chat at all.
+		# One that answers but is not the declared one is the middle of a
+		# trial, or the end of one nobody has committed yet: worth saying,
+		# not worth an alert.
+		declared_coral=""
+		while IFS=$'\t' read -r repo rev s; do
+			[[ "$(jq -r '.model_alias // empty' <<<"$s" 2>/dev/null)" == coral ]] && declared_coral="$repo"
+		done <<<"$declared"
+		named() { jq -r --arg a "$1" '[.models[] | select(.settings.model_alias == $a) | .model_path][0] // empty' <<<"$live"; }
+		coral_path="$(named coral)"
+		trial_path="$(named coral-trial)"
+		if [[ -z "$coral_path" ]]; then
+			FINDINGS+=("no model answers to coral, so members have no chat model — give the house model that alias in the oMLX dashboard")
+		else
+			coral_repo="${coral_path#"$OMLX_MODEL_DIR"/}"
+			coral_rev="$(tr -d '[:space:]' < "$coral_path/.coralstack-revision" 2>/dev/null)"
+			CORAL="coral = ${coral_repo##*/}${coral_rev:+@${coral_rev:0:7}}"
+			[[ "$coral_repo" == "$declared_coral" ]] \
+				|| NOTES+=("coral is $coral_repo, not the model omlx-models.txt names — commit it with omlx-promote.sh coral, or move the alias back")
+		fi
+		[[ -n "$trial_path" ]] && CORAL="${CORAL:+$CORAL, }on trial: ${trial_path##*/}"
 	fi
 
 	# 11. The SSD cache against its declared cap. New kind of finding for this
@@ -472,7 +593,11 @@ if [[ ${#FINDINGS[@]} -eq 0 ]]; then
 	# the green alert said "ollama" while oMLX held the model and Ollama was
 	# deliberately stopped. This line is what lands on a phone, so it should
 	# say which runtime the box is actually running.
-	SUMMARY="$LABEL: $PRIMARY serving, in sync with the repo${extra}"
+	# And for oMLX, its version and which model is the house model — the two
+	# things that now change without anyone running a command.
+	serving="$PRIMARY serving"
+	[[ "$PRIMARY" == omlx ]] && serving="omlx ${have_omlx:-?} serving${CORAL:+ ($CORAL)}"
+	SUMMARY="$LABEL: $serving, in sync with the repo${extra}"
 else
 	STATUS=DRIFT
 	# Join on "; " explicitly. `IFS='; '` + ${FINDINGS[*]} would join on only the

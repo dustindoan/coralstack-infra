@@ -935,18 +935,28 @@ reconcile_new_api() (              # subshell: the .env's vars stay local
 		return $made
 	}
 
-	# The mini's models, with the key Open WebUI already holds. The list is read
-	# from oMLX itself, so a model added on the mini reaches the gateway on the
-	# next run.
-	# (`|| true`: -e and pipefail would otherwise end the whole run here when the mini is down.)
+	# The mini, by the two names its models answer to: `coral`, the house model,
+	# and `coral-trial`, whatever is on trial (docs/MINI_UPGRADES.md). FIXED
+	# NAMES, NOT A MIRROR of the mini's list: a model downloaded to try must not
+	# reach members because this happened to run while it was there, and
+	# changing the house model is moving an alias on the mini, with nothing to
+	# re-run here. Open WebUI shows a model to members only once it has an entry
+	# in Admin -> Models shared with them: setup.sh makes `coral` one further
+	# down, and `coral-trial` has none, so it stays admin-only.
+	# (`|| true`: -e and pipefail would otherwise end the whole run here.)
 	omlx_key="$(grep -E '^OMLX_API_KEY=' services/open-webui/.env 2>/dev/null | cut -d= -f2- || true)"
-	models="$(curl -sS -m 10 -H "Authorization: Bearer $omlx_key" "http://${MAC_MINI_IP:-}:8000/v1/models" 2>/dev/null \
-		| jq -r '[.data[]?.id] | join(",")' 2>/dev/null || true)"
-	if [[ -z "$omlx_key" || -z "$models" ]]; then
-		warn "New API: oMLX on ${MAC_MINI_IP:-the mini} gave no models (is it up, and is OMLX_API_KEY in services/open-webui/.env?): the chat route was not reconciled."
+	if [[ -z "$omlx_key" || -z "${MAC_MINI_IP:-}" ]]; then
+		warn "New API: no OMLX_API_KEY in services/open-webui/.env, or no MAC_MINI_IP: the chat route was not reconciled."
 	else
-		route oMLX "$omlx_key" "http://${MAC_MINI_IP}:8000" "$models"
-		omlx_models="$models"
+		route oMLX "$omlx_key" "http://${MAC_MINI_IP}:8000" "coral,coral-trial"
+		omlx_models="coral,coral-trial"
+		# Only a warning, and only when the mini answers: whether it does is
+		# the mini's own monitor's business, and the route is right either way.
+		served="$(curl -sS -m 10 -H "Authorization: Bearer $omlx_key" "http://${MAC_MINI_IP}:8000/v1/models" 2>/dev/null \
+			| jq -r '[.data[]?.id] | join(",")' 2>/dev/null || true)"
+		if [[ -n "$served" && ",$served," != *",coral,"* ]]; then
+			warn "New API: the mini answers but serves no model called coral ($served), so members have no chat model. Give the house model that alias in the oMLX dashboard."
+		fi
 	fi
 
 	# Speech, when this box runs it. The model's name is fixed by verbatim's contract.
@@ -966,9 +976,9 @@ reconcile_new_api() (              # subshell: the .env's vars stay local
 		fi
 	fi
 
-	# Open WebUI's chat key: the mini's models only, so the speech model isn't in
-	# members' model list, and kept in step when a model is added on the mini.
-	# Only when the mini answered, so a box without it keeps talking direct.
+	# Open WebUI's chat key: the mini's two names only, so the speech model isn't
+	# in members' model list. Only when the mini's route was made, so a box
+	# without it keeps talking direct.
 	if [[ -n "$omlx_models" ]]; then
 		if owui_key open-webui-chat "$omlx_models" AI_GATEWAY_CHAT_KEY; then
 			set_value services/open-webui/.env CHAT_API_BASE_URL "http://new-api:3000/v1"
@@ -999,6 +1009,18 @@ if [[ -n "$webui_waits" ]]; then
 	grep -qE '^AI_GATEWAY_CHAT_KEY=.' services/open-webui/.env \
 		|| warn "Open WebUI: no gateway chat key (is the mini up?), so it starts talking to the mini directly. Change it by hand later: docs/AI_GATEWAY.md"
 	docker compose up -d open-webui
+fi
+
+# Members see `coral` in Open WebUI. A model with no entry in Admin -> Models is
+# the admins' alone, which keeps `coral-trial` from members; `coral` gets an
+# entry shared with everyone. It is made once per box and never changed after:
+# services/open-webui/share-model.py says how and why.
+if grep -qE '^[[:space:]]*-[[:space:]]*services/open-webui/' docker-compose.yml; then
+	if share_out="$(docker compose exec -T open-webui python - coral < services/open-webui/share-model.py 2>&1)"; then
+		[[ -z "$share_out" ]] || log "Open WebUI: $share_out"
+	else
+		warn "Open WebUI: $(tail -1 <<<"$share_out")"
+	fi
 fi
 
 # Apply a changed Caddyfile. `up -d` only recreates Caddy when its image or

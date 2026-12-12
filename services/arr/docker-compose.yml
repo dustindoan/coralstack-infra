@@ -159,6 +159,15 @@ services:
   # WEBUI_PORT moved off the image-default 8080 to keep clear of other
   # admin-plane tunnels. Save path (set in UI): /data/downloads. Sonarr/Radarr
   # reach it at localhost:8090.
+  #
+  # Network interface is NOT set in the UI: qbittorrent-init/ pins it to tun0
+  # on every start (the image runs /custom-cont-init.d before qBittorrent).
+  # Left at "Any interface", qBittorrent also binds the container's Docker
+  # address and sends tracker and DHT traffic from it; the kill-switch drops
+  # all of that, so torrents sit at "Downloading metadata" with 0 DHT nodes
+  # while the tunnel itself is fine. Bound to tun0 by name, it follows VPN
+  # reconnects and waits for the tunnel if it starts first. Reasons in the
+  # script.
   qbittorrent:
     image: linuxserver/qbittorrent:5.3.0
     container_name: qbittorrent
@@ -175,3 +184,6 @@ services:
     volumes:
       - ${DATA_PATH:?DATA_PATH must be set (run ./setup.sh which resolves it to an absolute path)}/qbittorrent:/config
       - ${STORAGE_PATH:?STORAGE_PATH must be set in .env}/media:/data
+      # A folder, not the file: a single-file bind keeps the old inode after a
+      # git pull replaces the script.
+      - ./qbittorrent-init:/custom-cont-init.d:ro

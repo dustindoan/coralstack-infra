@@ -26,6 +26,7 @@
         widget:
           type: jellyfin
           url: http://jellyfin:8096
+          version: 2 # sends the key in a header; version 1 puts it in the URL, which gets logged
           key: "{{HOMEPAGE_VAR_JELLYFIN_KEY}}"
           enableBlocks: true
           enableNowPlaying: true
@@ -90,8 +91,9 @@
         widget:
           type: qbittorrent
           url: http://arr-vpn:8090
-          username: "{{HOMEPAGE_VAR_QBIT_USER}}"
-          password: "{{HOMEPAGE_VAR_QBIT_PASS}}"
+          # The API key, not the login: five failed logins and qBittorrent bans
+          # Homepage's address for an hour.
+          key: "{{HOMEPAGE_VAR_QBIT_KEY}}"
 
     - Dispatcharr:
         icon: dispatcharr.png
@@ -126,5 +128,5 @@
         icon: mdi-tools
         # ssh tunnel only: it has no login of its own and purges photos for good.
         href: http://localhost:9090
-        siteMonitor: http://admin-panel:9090
+        siteMonitor: http://admin-panel:8080 # its port inside Docker; 9090 is only the host's
         description: Ente purge gauge + expedite actions — needs ssh -L 9090

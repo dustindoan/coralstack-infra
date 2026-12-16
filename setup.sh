@@ -353,8 +353,9 @@ fill_secret services/homepage/.env    HOMEPAGE_AUTH_SECRET  "$(gen_hex)"
 fill_secret services/admin-gate/.env  OAUTH2_PROXY_COOKIE_SECRET "$(openssl rand -base64 32 | tr '+/' '-_')"
 
 # Homepage's committed config references {{HOMEPAGE_VAR_BASE_DOMAIN}} for the
-# member-facing links; keep it in sync with the root .env. The widget API keys
-# in that file stay blank — they're per-install and optional (a blank key just
+# member-facing links; keep it in sync with the root .env. The Jellyfin and
+# qBittorrent keys are filled in once the stack is up (below). The *arr keys
+# stay blank until someone fills them in; they're optional (a blank key just
 # means a link + status dot instead of a live widget).
 [[ -f services/homepage/.env ]] && set_value services/homepage/.env HOMEPAGE_VAR_BASE_DOMAIN "$BASE_DOMAIN"
 
@@ -1025,6 +1026,71 @@ if grep -qE '^[[:space:]]*-[[:space:]]*services/open-webui/' docker-compose.yml;
 	else
 		warn "Open WebUI: $(tail -1 <<<"$share_out")"
 	fi
+fi
+
+# ─── Homepage: API keys for its Jellyfin and qBittorrent tiles ───────────────
+# Each app owns its key; this copies it into services/homepage/.env, so a key
+# changed in the app reaches Homepage on the next run. It runs after the stack
+# is up because both keys live in files the apps create on their first start.
+homepage_stale=""
+set_homepage_key() {  # KEY value
+	grep -qxF "$1=$2" services/homepage/.env && return 0
+	set_value services/homepage/.env "$1" "$2"
+	log "Homepage: $1 set in services/homepage/.env"
+	homepage_stale=1
+}
+
+if grep -qE '^[[:space:]]*-[[:space:]]*services/homepage/' docker-compose.yml; then
+	# qBittorrent: services/arr/qbittorrent-init/ensure-api-key.sh makes the key
+	# when the container starts, so a new box may need a moment.
+	if grep -qE '^[[:space:]]*-[[:space:]]*services/arr/' docker-compose.yml; then
+		qbit_key=""
+		for _ in $(seq 1 10); do
+			qbit_key="$(awk '/^\[/ { w = ($0 == "[WebUI]") } w && sub(/^APIKey=/, "") { print; exit }' \
+				"$DATA_PATH/qbittorrent/qBittorrent/qBittorrent.conf" 2>/dev/null || true)"
+			[[ -z "$qbit_key" ]] || break
+			sleep 3
+		done
+		if [[ "$qbit_key" =~ ^qbt_[A-Za-z0-9]+$ ]]; then
+			set_homepage_key HOMEPAGE_VAR_QBIT_KEY "$qbit_key"
+		else
+			warn "Homepage: qBittorrent has no API key, so its tile will show an error."
+			warn "  docker compose restart qbittorrent makes one; then re-run ./setup.sh"
+		fi
+	fi
+
+	# Jellyfin: its API only adds a key for a signed-in admin, which this script
+	# is not, so the key goes straight into its database: one row, named
+	# Homepage, added once. Jellyfin looks keys up on every request, so it needs
+	# no restart. sqlite3 comes from the backup image, as root because Jellyfin's
+	# files are root's. It retries because a new Jellyfin takes a moment to
+	# create the table. If a future version moves the table, this only warns.
+	if grep -qE '^[[:space:]]*-[[:space:]]*services/jellyfin/' docker-compose.yml; then
+		jellyfin_key=""
+		for _ in $(seq 1 20); do
+			if [[ -f "$DATA_PATH/jellyfin/config/data/jellyfin.db" ]]; then
+				jellyfin_key="$(docker run --rm -i --pull never --network none --user 0 --entrypoint sqlite3 \
+					-v "$DATA_PATH/jellyfin/config/data:/db" coralstack/backup:restic -bail /db/jellyfin.db 2>/dev/null <<-'SQL' || true
+					.timeout 10000
+					INSERT INTO ApiKeys (Name, AccessToken, DateCreated, DateLastActivity)
+					  SELECT 'Homepage', lower(hex(randomblob(16))), strftime('%Y-%m-%d %H:%M:%f', 'now'), '0001-01-01 00:00:00'
+					  WHERE NOT EXISTS (SELECT 1 FROM ApiKeys WHERE Name = 'Homepage');
+					SELECT AccessToken FROM ApiKeys WHERE Name = 'Homepage' ORDER BY Id LIMIT 1;
+				SQL
+				)"
+			fi
+			[[ -z "$jellyfin_key" ]] || break
+			sleep 3
+		done
+		if [[ "$jellyfin_key" =~ ^[0-9a-f]{32}$ ]]; then
+			set_homepage_key HOMEPAGE_VAR_JELLYFIN_KEY "$jellyfin_key"
+		else
+			warn "Homepage: could not get a Jellyfin API key, so its tile will show an error."
+			warn "  By hand: Jellyfin Dashboard -> API Keys, into services/homepage/.env as HOMEPAGE_VAR_JELLYFIN_KEY"
+		fi
+	fi
+
+	[[ -z "$homepage_stale" ]] || docker compose up -d homepage
 fi
 
 # Apply a changed Caddyfile. `up -d` only recreates Caddy when its image or

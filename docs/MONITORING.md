@@ -267,6 +267,7 @@ after a rebuild — AutoKuma puts them back.
 | Jellyfin | HTTP | `http://jellyfin:8096/health` |
 | Open WebUI | HTTP | `http://open-webui:8080` |
 | Edge TLS (Caddy, in-network) | HTTP | `https://id.${BASE_DOMAIN}` — **resolves internally to Caddy, does not leave the bridge.** See below |
+| Admin gate: … is locked (six) | Keyword | each `admin.${BASE_DOMAIN}` name. Green only while the gate refuses a visitor. Red means open, or no answer: look at once |
 | Nightly backup | Push | dead-man's-switch |
 | SMART (apps VM) | Push | dead-man's-switch |
 | SMART (Proxmox host) | Push | dead-man's-switch |

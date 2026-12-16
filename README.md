@@ -54,7 +54,9 @@ failing disk/box and rebuilding from backups.
 Subdomain convention: `{service}.{BASE_DOMAIN}` for the primary entry point of each service,
 plus `{service}-{subapp}.{BASE_DOMAIN}` for multi-app services. Ente routes five subdomains
 (`photos.`, `photos-api.`, `photos-accounts.`, `photos-albums.`, `photos-storage.`) —
-kept flat so a single `*.{BASE_DOMAIN}` Cloudflare wildcard covers them all. The
+kept flat by convention; one `*.{BASE_DOMAIN}` Cloudflare record covers them all. Operator
+tools are one level down, `{service}.admin.{BASE_DOMAIN}`, behind a passkey gate
+([ADMIN_ACCESS.md](docs/ADMIN_ACCESS.md#the-passkey-gate)). The
 `photos-storage.` subdomain fronts MinIO so presigned S3 URLs museum hands to mobile/
 desktop clients are publicly reachable; without it, uploads fail because clients try
 to PUT to their own machine's `localhost:3200`.

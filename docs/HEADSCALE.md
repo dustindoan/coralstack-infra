@@ -3,6 +3,11 @@
 Self-hosted Tailscale control plane. **Not yet deployed.** This doc captures the
 direction so Phase 1 decisions stay compatible with it.
 
+> **Less pressing since 2026-12-15.** The seven-forward command below was the trigger,
+> and five of those services plus Homepage now open at `admin.<domain>` behind
+> [the passkey gate](ADMIN_ACCESS.md#the-passkey-gate). What Headscale would still
+> solve: Proxmox, OPNsense, Portainer, the admin panel, and SSH itself from a phone.
+
 See the Headscale candidate design note
 for the original framing.
 
@@ -86,7 +91,8 @@ Trigger: **the next time you find yourself running more than two `ssh -L` flags
 in one command, OR the first time you want to admin something from a phone.**
 Until then, Phase 1 is fine.
 
-**TRIGGER FIRED 2026-08-10.** The working admin command is now seven forwards:
+**TRIGGER FIRED 2026-08-10** (and mostly answered by the passkey gate on 2026-12-15).
+The working admin command was seven forwards:
 
 ```bash
 ssh -L 8989:localhost:8989 -L 7878:localhost:7878 -L 9696:localhost:9696 \
@@ -100,7 +106,7 @@ ssh -L 8989:localhost:8989 -L 7878:localhost:7878 -L 9696:localhost:9696 \
 
 State as of 2026-08-10. Layer 1 of the admin front door
 ([ROADMAP](ROADMAP.md) Phase 1.5) is done: Homepage is deployed and lists every
-service. This is layer 2. Layer 3 (forward_auth) stays deferred.
+service. This is layer 2. Layer 3 (the passkey gate) was built first, on 2026-12-15.
 
 ### Decision to make first
 

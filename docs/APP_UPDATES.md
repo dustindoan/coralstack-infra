@@ -86,6 +86,10 @@ Not all updates are equal. The flow should classify and route:
   especially) — **always human-gated**: read release notes, **back up first**,
   expect schema migrations, have a rollback plan. Never fast-track these.
 
+- **The admin gate (`oauth2-proxy`)** — the exception on speed. It is the first lock in
+  front of the admin UIs and faces the internet, so a fix matters more than a wait:
+  merge and deploy it the day Renovate raises it (label `security-deploy-promptly`).
+
 ## Taking a major version
 
 **Majors are not blocked.** `config:recommended` gives each one its own PR, and

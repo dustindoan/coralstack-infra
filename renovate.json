@@ -98,6 +98,16 @@
       "prPriority": 5
     },
     {
+      "description": [
+        "The admin gate: the only lock between the internet and the admin UIs (docs/ADMIN_ACCESS.md). Its releases are often security fixes, so this skips the repo-wide 3-day wait and sorts ahead of everything else. Merge and deploy these the day they appear.",
+        "quay.io may give Renovate no release timestamps, which would hold the update forever (see the ghcr.io rule above). With no wait set, that can't happen here."
+      ],
+      "matchPackageNames": ["quay.io/oauth2-proxy/oauth2-proxy"],
+      "labels": ["dependencies", "security-deploy-promptly"],
+      "prPriority": 20,
+      "minimumReleaseAge": null
+    },
+    {
       "description": "Ente ships only a rolling `latest` (no version tags), so it's pinned by digest in compose. Enable digest pinning/updates so Renovate PRs when latest's digest moves; it's the service holding the photos, so every bump is a deliberate, read-the-notes event.",
       "matchPackageNames": ["ghcr.io/ente/server", "ghcr.io/ente/web"],
       "pinDigests": true

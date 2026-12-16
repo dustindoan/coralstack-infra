@@ -9,8 +9,8 @@
 #     check an independent page to see "it's actually back — restart your
 #     browser" instead of concluding CoralStack is down.
 #
-# No forward_auth in front (there's no SSO gate layer yet — see
-# docs/SECURITY_PASS.md): the admin UI is protected by Kuma's own login, and the
+# Outside the admin passkey gate on purpose (docs/ADMIN_ACCESS.md, "Uptime Kuma
+# and the gate"): the admin UI is protected by Kuma's own login, and the
 # status page is public by design. Bind the container so the status page has no
 # dependency on the services it reports on (it must survive their outages).
 services:

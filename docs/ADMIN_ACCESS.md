@@ -6,9 +6,9 @@ The repo has two classes of UI:
 
 - **Data plane** — member-facing. Members log into Jellyfin, Vaultwarden, Ente. These
   go through Caddy + Pocket ID and are public.
-- **Admin plane** — operator-facing. The hypervisor, the firewall, the library
-  manager for TubeArchivist, the MinIO console, etc. These must never be reachable
-  from the public internet.
+- **Admin plane** — operator-facing. The hypervisor, the firewall, the download
+  stack, the MinIO console, etc. Never open to the public: each one is either
+  behind [the passkey gate](#the-passkey-gate) or reachable only through SSH.
 
 The cost of getting these mixed up is asymmetric: misclassifying a member service as
 admin-only is mild friction; misclassifying an admin UI as member-facing is a breach.
@@ -46,17 +46,58 @@ ports:
   - "8000:8000"             # binds 0.0.0.0 — exposes on LAN
 ```
 
-And no Caddy entry. If the UI doesn't go through Caddy, it doesn't get a public
-hostname, doesn't get a Let's Encrypt cert, doesn't show up in any DNS record.
+The only way such a UI may go through Caddy is behind
+[the passkey gate](#the-passkey-gate), in the one block that has it. Never give an
+admin UI a site block of its own.
 
 For services that **don't** publish any port (only reach other containers via the
 `coralstack` network) the rule is moot — those are already inaccessible from the
 host, never mind the public internet. The MinIO console at `ente-minio:3201` is in
 this shape today.
 
-## Reach mechanisms (current — Phase 1)
+## The passkey gate
 
-### A. SSH local-forward (default for off-network admin)
+`https://admin.<domain>` is Homepage, and the services it links to are beneath it:
+`sonarr.admin.<domain>`, `radarr.`, `prowlarr.`, `qbit.`, `dispatcharr.`. One Pocket ID
+passkey sign-in opens all of them, from any browser, for 24 hours.
+
+How it works: Caddy asks [services/admin-gate](../services/admin-gate/docker-compose.yml)
+(oauth2-proxy) about every request before any app sees it. Only members of Pocket ID's
+`admins` group are let through. The names live in one block in
+[caddy/Caddyfile](../caddy/Caddyfile), with the gate at the top of it.
+
+**This reversed the original rule on 2026-12-15.** Until then no admin UI went through
+Caddy at all. The tunnels cost too much: seven forwards to use one dashboard, on ports
+that other work on the same laptop also wanted. What that trade means:
+
+- Strangers can now reach the gate, though not the apps. A flaw in oauth2-proxy, Caddy
+  or Pocket ID is the way in, so **deploy oauth2-proxy updates the day Renovate raises
+  them**. It had four critical advisories in 2026. By their titles they needed
+  sign-in exemptions, which this setup doesn't use; don't add any.
+- **The apps keep their own logins on.** They are the second lock if the gate fails, so
+  don't set the *arr apps to `External` to save a step, or to "Disabled for Local
+  Addresses": everything that comes through Caddy looks local to them. Homepage has no
+  password, so it signs in through Pocket ID itself, as a separate client.
+- Uptime Kuma checks every name every two minutes and alerts if one stops refusing
+  visitors ([MONITORING.md](MONITORING.md)).
+- If the gate or Pocket ID is down, the pages are closed. Use the SSH tunnels below;
+  every app except Homepage still works that way.
+
+**What may go behind it:** a UI that has a login of its own, and whose worst case is
+tolerable if both locks fail. **What may not:** Proxmox, OPNsense, Portainer (it holds
+`docker.sock`, which is root on the box) and the admin panel (no login, and it purges
+photos for good). Those stay on SSH.
+
+**To remove an admin:** take them out of `admins` in Pocket ID. Their current sign-in
+still works until it runs out, at most 24 hours. To end everyone's at once, blank
+`OAUTH2_PROXY_COOKIE_SECRET` in `services/admin-gate/.env` and run `./setup.sh`.
+After that, a password they still have for one of the apps is no use to them.
+
+**To sign out:** `https://admin.<domain>/oauth2/sign_out`.
+
+## Reach mechanisms for the rest (and the fallback)
+
+### A. SSH local-forward
 
 You're at home: open the URL on your laptop's browser, which is on the same LAN as
 the NUC — works directly only if the service binds to the NUC's LAN IP. With the
@@ -87,7 +128,7 @@ by IP:
 - OPNsense: `https://10.0.0.1` (LAN side) or `https://10.0.1.1` (OPT1)
 
 Off-network access requires either SSH-tunneling through the NUC (if it can reach
-those IPs, which it can) or a VPN — see [Phase 1.5](#phase-15--headscale).
+those IPs, which it can) or a VPN — see [Phase 1.5](#reach-mechanisms-phase-15--see-headscalemd).
 
 ## Reach mechanisms (Phase 1.5+ — see [HEADSCALE.md](HEADSCALE.md))
 
@@ -103,18 +144,9 @@ The loopback-bind rule still applies. Tailnet reachability comes from binding
 to the `tailscale0` interface in addition to loopback, not from removing the
 loopback constraint.
 
-## Reach mechanisms (Phase 2+) — shared admin
+## Uptime Kuma and the gate
 
-When a second admin joins, you may want some admin UIs reachable to them without
-issuing tailnet credentials. That's the case for **Caddy `forward_auth` →
-Pocket ID** in front of select admin UIs, scoped to an `admins` group.
-
-This is *only* for admin UIs that are tolerable to expose with strong auth in
-front. Hardware UIs (Proxmox, OPNsense) stay tailnet-only — they're too
-privileged to ever expose, even with SSO.
-
-Not yet implemented; design lives in this section so future-you knows where it'll
-land.
+Kuma stays outside the gate: its vhost is public by design and it has its own login.
 
 ### Uptime Kuma: no native SSO is coming — don't wait for it
 
@@ -132,8 +164,7 @@ library feature. That migration is the realistic route, not another OIDC PR.
 > credentials is machine-to-machine and has no user login step, so it cannot be
 > login SSO. It's a monitor setting, not an auth setting.
 
-So Kuma belongs with the *arr stack in the "will never self-SSO" bucket, and
-`forward_auth` is the only path to putting it behind Pocket ID.
+So a gate like the one above is the only path to putting Kuma behind Pocket ID.
 
 ### `forward_auth` on Kuma must be path-scoped, not host-wide
 
@@ -156,13 +187,16 @@ Both failure directions are bad, and they're asymmetric:
   [SEC-2](SECURITY_PASS.md#sec-2-medium--unclaimed-first-run-setup-wizard-on-a-public-vhost)
   all over again.
 
-Whoever implements layer 3 should test the push endpoints **first** — before
-trusting a single alert from them afterward.
+Whoever does it should test the push endpoints **first** — before trusting a
+single alert from them afterward.
 
 ## Registry of admin UIs
 
 This is the authoritative list. Keep in sync with reality.
 
+> The ports stay bound to loopback either way; the gate reaches the apps over the
+> Docker network.
+>
 > ⚠️ The **Phase 1.5 column is aspirational**, and more so than it looks.
 > MagicDNS names *hosts*, not services — so Headscale alone gives you
 > `coralstack-apps:<port>`, not `home.nuc`. Per-service names need
@@ -170,18 +204,18 @@ This is the authoritative list. Keep in sync with reality.
 > suffix would additionally need an internal CA. See
 > [HEADSCALE.md](HEADSCALE.md#magicdns-names-hosts-not-services--the-registry-oversells-this).
 
-| UI | Port | Bind | How to reach (Phase 1) | Phase 1.5 (Headscale) |
+| UI | Port | Bind | How to reach | Phase 1.5 (Headscale) |
 | -- | ---- | ---- | ---------------------- | --------------------- |
 | Proxmox | 8006 | hypervisor NIC | `https://<nuc-lan-ip>:8006` from LAN | `https://proxmox.nuc` |
 | OPNsense | 443 | LAN + OPT1 NICs | `https://10.0.0.1` from LAN | `https://opnsense.fw` |
 | TubeArchivist | 8000 | 127.0.0.1 | `ssh -L 8000:localhost:8000 nuc` | `https://tube.nuc` |
-| Dispatcharr | 9191 | 127.0.0.1 (port published by `dispatcharr-vpn` Gluetun sidecar) | `ssh -L 9191:localhost:9191 coralstack-apps` | `https://tv.nuc` |
-| Sonarr | 8989 | 127.0.0.1 (port published by `arr-vpn` Gluetun sidecar) | `ssh -L 8989:localhost:8989 coralstack-apps` | `https://sonarr.nuc` |
-| Radarr | 7878 | 127.0.0.1 (port published by `arr-vpn` Gluetun sidecar) | `ssh -L 7878:localhost:7878 coralstack-apps` | `https://radarr.nuc` |
-| Prowlarr | 9696 | 127.0.0.1 (port published by `arr-vpn` Gluetun sidecar) | `ssh -L 9696:localhost:9696 coralstack-apps` | `https://prowlarr.nuc` |
-| qBittorrent | 8090 | 127.0.0.1 (port published by `arr-vpn` Gluetun sidecar) | `ssh -L 8090:localhost:8090 coralstack-apps` | `https://qbit.nuc` |
+| Dispatcharr | 9191 | 127.0.0.1 (port published by `dispatcharr-vpn` Gluetun sidecar) | `https://dispatcharr.admin.<domain>`; fallback `ssh -L 9191:localhost:9191 coralstack-apps` | `https://tv.nuc` |
+| Sonarr | 8989 | 127.0.0.1 (port published by `arr-vpn` Gluetun sidecar) | `https://sonarr.admin.<domain>`; fallback `ssh -L 8989:localhost:8989 coralstack-apps` | `https://sonarr.nuc` |
+| Radarr | 7878 | 127.0.0.1 (port published by `arr-vpn` Gluetun sidecar) | `https://radarr.admin.<domain>`; fallback `ssh -L 7878:localhost:7878 coralstack-apps` | `https://radarr.nuc` |
+| Prowlarr | 9696 | 127.0.0.1 (port published by `arr-vpn` Gluetun sidecar) | `https://prowlarr.admin.<domain>`; fallback `ssh -L 9696:localhost:9696 coralstack-apps` | `https://prowlarr.nuc` |
+| qBittorrent | 8090 | 127.0.0.1 (port published by `arr-vpn` Gluetun sidecar) | `https://qbit.admin.<domain>`; fallback `ssh -L 8090:localhost:8090 coralstack-apps` | `https://qbit.nuc` |
 | Portainer | 9443 | 127.0.0.1 | `ssh -L 9443:localhost:9443 coralstack-apps` → `https://localhost:9443` (self-signed cert warning expected) — **holds docker.sock = root-equivalent on the host**; strictest gate | `https://portainer.nuc` |
-| Homepage (admin front door) | 3000 | 127.0.0.1 | `ssh -L 3000:localhost:3000 coralstack-apps` — config-as-code in [services/homepage/config](../services/homepage/config); no auth of its own (SSH possession is the credential) | `https://home.nuc` |
+| Homepage (admin front door) | 3000 | 127.0.0.1 | `https://admin.<domain>` — config-as-code in [services/homepage/config](../services/homepage/config). No tunnel fallback: it signs in through Pocket ID itself | `https://home.nuc` |
 | CoralStack admin panel | 9090 | 127.0.0.1 | `ssh -L 9090:localhost:9090 coralstack-apps` — **no login of its own**: SSH possession is the credential (loopback rule); cross-site POSTs rejected, actions confirm-gated. See [services/admin-panel](../services/admin-panel/docker-compose.yml), [ENTE_STORAGE.md](ENTE_STORAGE.md) | `https://admin.nuc` |
 | MinIO console (Ente) | 3201 | container network only | `docker compose exec` or `ssh -L 3201:ente-minio:3201 nuc` | (no change — internal only) |
 
@@ -208,8 +242,13 @@ The vault master is never reused anywhere else.
 When adding a service whose web UI is admin-only:
 
 - [ ] Compose file uses `127.0.0.1:PORT:PORT` port mapping (or no published port at all if container-network reachable is enough)
-- [ ] **No** Caddy entry, **no** subdomain
-- [ ] **No** Caddy network alias added in root `docker-compose.yml`
+- [ ] Decide: SSH only, or behind [the passkey gate](#the-passkey-gate)? SSH only unless it
+      has its own login and its worst case is tolerable. SSH only means **no** Caddy entry
+      and **no** network alias
+- [ ] Behind the gate: add its name inside the *Admin names* block of `caddy/Caddyfile`
+      (**never** a site block of its own), its alias in the root `docker-compose.yml`, its
+      link in Homepage, and a copy of `services/autokuma/monitors/admin-gate-sonarr.toml.template`
+- [ ] Behind the gate: its own login stays on
 - [ ] Admin password is Tier 2 — stored in Vaultwarden `admin` collection on first boot
 - [ ] Entry added to [the registry above](#registry-of-admin-uis) with reach instructions
 - [ ] If `setup.sh` generates a password for it, the password is printed once and the user is reminded to store it in Vaultwarden
@@ -231,8 +270,8 @@ happen:
       saying how the vhost authenticates
 - [ ] Caddy network alias added in root `docker-compose.yml` (see its comment)
 - [ ] If anything on the vhost must stay public (status pages, push/webhook
-      endpoints), write down which paths — a future `forward_auth` will break
-      them otherwise
+      endpoints), write down which paths — putting it behind a gate later would
+      break them otherwise
 
 ## Open questions
 

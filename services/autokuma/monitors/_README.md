@@ -12,6 +12,22 @@ file makes AutoKuma treat it as a new monitor and orphan the old one.
 
 Full property reference: <https://autokuma.bigboot.dev/dev/>
 
+## The admin-gate checks
+
+Six files, `admin-gate-*.toml.template`, one per name behind
+[the passkey gate](../../../docs/ADMIN_ACCESS.md#the-passkey-gate). They are the reverse
+of a normal check: green means the visitor was **refused**. Each one asks for the page
+without signing in and needs two things back, a 401 and the sentence only the gate's
+block in `caddy/Caddyfile` sends. An app answering for itself has neither, not even with
+its own login page. The `Accept` header matters: asked for HTML, Caddy would redirect to
+the sign-in instead.
+
+Tested 2026-12-15 on Kuma 2.5.12 in a throwaway stack: all six green with the gate, and
+Sonarr and qBittorrent red once each was given a site block without it.
+
+They resolve to Caddy inside the Docker network, so they prove the gate is in place, not
+that the pages are reachable from outside.
+
 ## `resend_interval` works, and it took a release candidate
 
 **Measured on the box 2026-10-15, both ways.** On AutoKuma **2.0.0** a changed

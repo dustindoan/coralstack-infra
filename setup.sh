@@ -331,6 +331,7 @@ init_service_env ente
 init_service_env open-webui
 init_service_env dispatcharr
 init_service_env homepage
+init_service_env admin-gate
 init_service_env jellyfin
 init_service_env backup
 init_service_env smart
@@ -347,6 +348,9 @@ fill_secret services/new-api/.env     SESSION_SECRET        "$(gen_hex)"
 fill_secret services/new-api/.env     CRYPTO_SECRET         "$(gen_hex)"
 fill_secret services/new-api/.env     NEW_API_ROOT_PASSWORD "$(gen_hex)"
 fill_secret services/verbatim/.env    VERBATIM_API_KEY      "$(gen_hex)"
+fill_secret services/homepage/.env    HOMEPAGE_AUTH_SECRET  "$(gen_hex)"
+# oauth2-proxy takes exactly 16, 24 or 32 bytes, as URL-safe base64.
+fill_secret services/admin-gate/.env  OAUTH2_PROXY_COOKIE_SECRET "$(openssl rand -base64 32 | tr '+/' '-_')"
 
 # Homepage's committed config references {{HOMEPAGE_VAR_BASE_DOMAIN}} for the
 # member-facing links; keep it in sync with the root .env. The widget API keys

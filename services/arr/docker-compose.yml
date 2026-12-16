@@ -62,8 +62,10 @@ services:
       # A folder, not the file, so services/vpn-watch can replace the file.
       - ${DATA_PATH:?DATA_PATH must be set — run ./setup.sh}/vpn/arr-vpn:/gluetun/vpn:ro
     # This container owns the published ports for everything sharing its netns.
-    # Admin-plane: loopback only — no Caddy route/alias (docs/ADMIN_ACCESS.md).
-    # Reach via: ssh -L <port>:localhost:<port> coralstack-apps
+    # Admin-plane: loopback only. The way in is https://<name>.admin.${BASE_DOMAIN},
+    # behind the passkey gate, over the Docker network rather than these ports
+    # (docs/ADMIN_ACCESS.md). Each app's own login stays on as the second lock.
+    # Fallback: ssh -L <port>:localhost:<port> coralstack-apps
     ports:
       - "127.0.0.1:8989:8989" # Sonarr
       - "127.0.0.1:7878:7878" # Radarr
@@ -77,7 +79,7 @@ services:
       # control server says "running" even when the tunnel is down, so it can't be used for this.
       HEALTH_SERVER_ADDRESS: 0.0.0.0:9999
       # Kill-switch allows replies to the coralstack Docker subnet so the
-      # loopback admin tunnels and Homarr's dashboard tiles (which call
+      # loopback admin tunnels, Caddy and Homepage's dashboard tiles (which call
       # arr-vpn:<port> from the coralstack network) reach the web UIs without
       # being forced through the tunnel. = `docker network inspect coralstack`
       # subnet.

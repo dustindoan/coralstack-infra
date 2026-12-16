@@ -6,8 +6,8 @@
 #
 # SECURITY: mounting /var/run/docker.sock is root-equivalent on the host —
 # anyone in this UI can start a privileged container. That is why it follows
-# the strictest admin-plane rules: loopback-only bind, no Caddy route, no
-# network alias (docs/ADMIN_ACCESS.md). SSH possession is the outer gate.
+# the strictest admin-plane rules: loopback-only bind, no Caddy route (not even
+# behind the passkey gate), no network alias (docs/ADMIN_ACCESS.md). SSH possession is the outer gate.
 #
 # FIRST RUN: Portainer requires creating the admin user within ~5 minutes of
 # first start, then locks itself ("timed out for security purposes"). If you

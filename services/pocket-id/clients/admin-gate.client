@@ -1,0 +1,12 @@
+# The admin gate: the passkey sign-in in front of admin.${BASE_DOMAIN}. docs/ADMIN_ACCESS.md.
+CLIENT_ID=coralstack-admin-gate
+CLIENT_NAME="CoralStack admin"
+CALLBACK_URLS=https://admin.${BASE_DOMAIN}/oauth2/callback
+PKCE=true
+# admins ONLY. Everything behind the gate is operator tooling.
+ALLOWED_GROUPS=admins
+GROUP_RESTRICTED=true
+REQUIRES_SERVICE=admin-gate
+TARGET_ENV=services/admin-gate/.env
+ID_KEY=OAUTH2_PROXY_CLIENT_ID
+SECRET_KEY=OAUTH2_PROXY_CLIENT_SECRET

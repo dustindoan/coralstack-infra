@@ -51,7 +51,9 @@ services:
       # A folder, not the file, so services/vpn-watch can replace the file.
       - ${DATA_PATH:?DATA_PATH must be set — run ./setup.sh}/vpn/dispatcharr-vpn:/gluetun/vpn:ro
     # This container owns Dispatcharr's published port (see network_mode below).
-    # Admin-plane: bind to loopback only — no Caddy route/alias. Reach via:
+    # Admin-plane: bind to loopback only. The way in is
+    # https://dispatcharr.admin.${BASE_DOMAIN}, behind the passkey gate
+    # (docs/ADMIN_ACCESS.md). Fallback:
     #   ssh -L 9191:localhost:9191 coralstack-apps
     ports:
       - "127.0.0.1:9191:9191"

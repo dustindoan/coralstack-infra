@@ -12,6 +12,7 @@ include:
   - services/arr/docker-compose.yml
   - services/vpn-watch/docker-compose.yml
   - services/portainer/docker-compose.yml
+  - services/admin-gate/docker-compose.yml
   - services/homepage/docker-compose.yml
   - services/open-webui/docker-compose.yml
   - services/new-api/docker-compose.yml
@@ -121,3 +122,11 @@ services:
           - chat.${BASE_DOMAIN}
           - auth.${BASE_DOMAIN}
           - matrix.${BASE_DOMAIN}
+          # The admin names, all behind the passkey gate. Uptime Kuma resolves
+          # them here to check that each one still refuses a visitor.
+          - admin.${BASE_DOMAIN}
+          - sonarr.admin.${BASE_DOMAIN}
+          - radarr.admin.${BASE_DOMAIN}
+          - prowlarr.admin.${BASE_DOMAIN}
+          - qbit.admin.${BASE_DOMAIN}
+          - dispatcharr.admin.${BASE_DOMAIN}

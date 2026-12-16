@@ -1,0 +1,86 @@
+# ── Admin gate (oauth2-proxy) ────────────────────────────────────────────────
+# The passkey sign-in in front of admin.${BASE_DOMAIN} and every name under it.
+# Caddy asks this container about each request before passing it on; without a
+# signed-in member of Pocket ID's `admins` group, no request reaches an app.
+# The names and the rules are in caddy/Caddyfile, docs/ADMIN_ACCESS.md says
+# which UIs may go behind it and which may not.
+#
+# FAILS CLOSED. If this container is down, misconfigured or has no client
+# secret yet, Caddy gets no answer it accepts and refuses the request. On a new
+# box it restarts in a loop until setup.sh has wired its Pocket ID client
+# (services/pocket-id/clients/admin-gate.client); that is harmless.
+#
+# THIS IS THE ONLY LOCK strangers meet, so a hole in it is the main risk of the
+# whole arrangement. Two rules follow:
+#   - Install its updates promptly. renovate.json raises them first, and
+#     without the usual wait.
+#   - Never add the options that exempt requests from sign-in: skip_auth_*,
+#     api_routes, trusted_ips, ping_user_agent, skip_jwt_bearer_tokens. The
+#     critical bypasses fixed in 2026 were in features of this kind.
+services:
+  admin-gate:
+    image: quay.io/oauth2-proxy/oauth2-proxy:v7.15.6
+    container_name: admin-gate
+    restart: unless-stopped
+    # It reads strangers' requests, so it gets nothing it doesn't need: no
+    # published port, no volume, no writable disk, no capabilities.
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    # OAUTH2_PROXY_CLIENT_ID, _CLIENT_SECRET and _COOKIE_SECRET, all written by
+    # setup.sh.
+    env_file:
+      - path: .env
+        required: false
+    environment:
+      OAUTH2_PROXY_HTTP_ADDRESS: 0.0.0.0:4180
+      OAUTH2_PROXY_PROVIDER: oidc
+      OAUTH2_PROXY_PROVIDER_DISPLAY_NAME: Pocket ID
+      OAUTH2_PROXY_OIDC_ISSUER_URL: https://id.${BASE_DOMAIN}
+      OAUTH2_PROXY_REDIRECT_URL: https://admin.${BASE_DOMAIN}/oauth2/callback
+      OAUTH2_PROXY_CODE_CHALLENGE_METHOD: S256
+      # oauth2-proxy skips this check unless told not to.
+      OAUTH2_PROXY_INSECURE_OIDC_SKIP_NONCE: "false"
+
+      # Who gets in: the `admins` group, and nothing else decides. Pocket ID
+      # applies the same rule to the client, so either one alone is enough.
+      OAUTH2_PROXY_SCOPE: openid email profile groups
+      OAUTH2_PROXY_ALLOWED_GROUPS: admins
+      # Required settings that would admit by email address. Email plays no
+      # part here, so any address is fine, verified or not.
+      OAUTH2_PROXY_EMAIL_DOMAINS: "*"
+      OAUTH2_PROXY_INSECURE_OIDC_ALLOW_UNVERIFIED_EMAIL: "true"
+
+      # One sign-in for every name under admin.${BASE_DOMAIN}. The member-facing
+      # services are outside this domain and never receive the cookie; Caddy
+      # strips it before the admin apps do.
+      OAUTH2_PROXY_COOKIE_NAME: __Secure-coralstack_admin
+      OAUTH2_PROXY_COOKIE_DOMAINS: admin.${BASE_DOMAIN}
+      OAUTH2_PROXY_WHITELIST_DOMAINS: .admin.${BASE_DOMAIN},admin.${BASE_DOMAIN}
+      OAUTH2_PROXY_COOKIE_SAMESITE: lax
+      # Several tabs can be sent to sign in at once, as when a browser reopens.
+      OAUTH2_PROXY_COOKIE_CSRF_PER_REQUEST: "true"
+      OAUTH2_PROXY_COOKIE_CSRF_PER_REQUEST_LIMIT: "5"
+      # A sign-in lasts a day, then it's the passkey again. Someone removed from
+      # `admins` keeps access until theirs runs out. To end every sign-in at
+      # once, blank OAUTH2_PROXY_COOKIE_SECRET in .env and run ./setup.sh.
+      OAUTH2_PROXY_COOKIE_EXPIRE: 24h
+      # No renewals, so do not set COOKIE_REFRESH. It looks like an hourly
+      # re-check and isn't one: oauth2-proxy lets a session carry on after
+      # Pocket ID refuses to renew it, and Caddy's forward_auth never passes the
+      # renewed cookie to the browser. Both were measured on v7.15.6.
+      OAUTH2_PROXY_COOKIE_REFRESH: "0"
+      # With no renewals the cookie needn't carry Pocket ID's tokens.
+      OAUTH2_PROXY_SESSION_COOKIE_MINIMAL: "true"
+
+      # Believe X-Forwarded-* only from Docker's own networks (Caddy). Unset,
+      # it believes anyone. They choose where sign-in returns to and what the
+      # log shows; they never decide who gets in.
+      OAUTH2_PROXY_REVERSE_PROXY: "true"
+      OAUTH2_PROXY_TRUSTED_PROXY_IPS: 172.16.0.0/12
+
+      # Straight to Pocket ID, without a page whose only content is a button.
+      OAUTH2_PROXY_SKIP_PROVIDER_BUTTON: "true"
+      # Caddy asks once per image and script, so this would log thousands of
+      # lines a day. Sign-ins and refusals are still logged.
+      OAUTH2_PROXY_REQUEST_LOGGING: "false"

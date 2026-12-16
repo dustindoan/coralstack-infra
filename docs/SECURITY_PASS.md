@@ -119,9 +119,9 @@ deployed**, or it stays loopback-bound until it is. Added to the
 
 ## Auth-coverage map (Caddy edge)
 
-There is intentionally **no `forward_auth` SSO gate** in front of the services
-today (that's the deferred admin-front-door layer — see the admin-dashboard
-memory / ROADMAP). Instead every exposed vhost authenticates itself:
+The admin names share one passkey gate (since 2026-12-15, see
+[ADMIN_ACCESS.md](ADMIN_ACCESS.md#the-passkey-gate)). The member-facing services have
+no gate in front, on purpose: each one authenticates by itself.
 
 | Route | Backend | Auth |
 | --- | --- | --- |
@@ -132,18 +132,19 @@ memory / ROADMAP). Instead every exposed vhost authenticates itself:
 | `photos-storage.` | MinIO | AWS SigV4 presigned URLs only (museum-issued). |
 | `media.` | Jellyfin | Own login + SSO-Auth plugin. |
 | `ai.` | Open WebUI | Own login, OIDC via Pocket ID. |
-| `status.` | Uptime Kuma | Status page public **by design**; admin UI behind Kuma's own login. Was unauthenticated until claimed — see [SEC-2](#sec-2-medium--unclaimed-first-run-setup-wizard-on-a-public-vhost). No native SSO exists for it (see [ADMIN_ACCESS](ADMIN_ACCESS.md#reach-mechanisms-phase-2--shared-admin)). |
-| *(none)* | Dispatcharr | **Not exposed via Caddy** — bound to `127.0.0.1:9191`. |
+| `status.` | Uptime Kuma | Status page public **by design**; admin UI behind Kuma's own login. Was unauthenticated until claimed — see [SEC-2](#sec-2-medium--unclaimed-first-run-setup-wizard-on-a-public-vhost). No native SSO exists for it (see [ADMIN_ACCESS](ADMIN_ACCESS.md#uptime-kuma-and-the-gate)). |
+| `admin.` | Homepage | The gate (`admins` only), then its own Pocket ID sign-in. |
+| `sonarr.` `radarr.` `prowlarr.` `qbit.` `dispatcharr.` under `admin.` | The download stack, Dispatcharr | The gate (`admins` only), then each app's own login. Anything else under `admin.` is a 404 behind the gate. |
+| *(none)* | Portainer, admin panel | **Not exposed via Caddy** — loopback only, over SSH. |
 
 **Assessment:** acceptable for launch. No service is exposed without
-authentication. The absence of a unifying SSO gate is a defense-in-depth *nice
-to have* (one login wall, uniform session policy), not a hole — it's tracked as
-the admin front-door work, not a launch blocker.
+authentication. The most sensitive part is the gate: it is the first lock in front of
+the admin apps, so its updates are deployed the day they appear.
 
 ## For the user to decide (not a security control, a positioning call)
 
-**Dispatcharr's place in the public story.** It is not publicly exposed (good,
-security-wise), but the repo ships a Gluetun VPN-egress config whose purpose is
+**Dispatcharr's place in the public story.** Its web UI is reachable only
+through the passkey gate, but the repo ships a Gluetun VPN-egress config whose purpose is
 to hide the residential IP for IPTV traffic — see the Dispatcharr-VPN memory.
 That's fine for a private stack; on a repo you're *publicly promoting to co-ops*
 it reads differently (legally-gray, and it's the one service with a

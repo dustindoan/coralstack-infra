@@ -1,11 +1,11 @@
 # Homepage services — the admin front door's service list.
 #
 # TWO URLS PER SERVICE, and they are not interchangeable:
-#   href        — what YOUR BROWSER opens. Admin-plane services use
-#                 http://localhost:<port> and require the ssh tunnel
-#                 (docs/ADMIN_ACCESS.md); member-facing ones use their public
-#                 Caddy hostname. When Headscale lands (Phase 1.5) the
-#                 localhost ones become MagicDNS names — that's the only edit.
+#   href        — what YOUR BROWSER opens. Admin services use their name under
+#                 admin.<domain>, behind the passkey gate; member-facing ones
+#                 use their public Caddy hostname. Portainer and the admin
+#                 panel stay on http://localhost:<port> and need the ssh tunnel
+#                 (docs/ADMIN_ACCESS.md says why).
 #   siteMonitor — what HOMEPAGE'S CONTAINER checks for the status dot, and what
 #                 widgets query. Always a container-network URL.
 #
@@ -49,10 +49,10 @@
         description: Local AI chat (Ollama on the Mac mini)
 
 - Media automation:
-    # All admin-plane: ssh -L required until Headscale.
+    # All behind the passkey gate (caddy/Caddyfile, "Admin names").
     - Sonarr:
         icon: sonarr.png
-        href: http://localhost:8989
+        href: https://sonarr.admin.{{HOMEPAGE_VAR_BASE_DOMAIN}}
         siteMonitor: http://arr-vpn:8989
         description: TV library manager
         widget:
@@ -63,7 +63,7 @@
 
     - Radarr:
         icon: radarr.png
-        href: http://localhost:7878
+        href: https://radarr.admin.{{HOMEPAGE_VAR_BASE_DOMAIN}}
         siteMonitor: http://arr-vpn:7878
         description: Movie library manager
         widget:
@@ -74,7 +74,7 @@
 
     - Prowlarr:
         icon: prowlarr.png
-        href: http://localhost:9696
+        href: https://prowlarr.admin.{{HOMEPAGE_VAR_BASE_DOMAIN}}
         siteMonitor: http://arr-vpn:9696
         description: Indexer manager
         widget:
@@ -84,7 +84,7 @@
 
     - qBittorrent:
         icon: qbittorrent.png
-        href: http://localhost:8090
+        href: https://qbit.admin.{{HOMEPAGE_VAR_BASE_DOMAIN}}
         siteMonitor: http://arr-vpn:8090
         description: Download client (VPN egress)
         widget:
@@ -95,7 +95,7 @@
 
     - Dispatcharr:
         icon: dispatcharr.png
-        href: http://localhost:9191
+        href: https://dispatcharr.admin.{{HOMEPAGE_VAR_BASE_DOMAIN}}
         # Monitors the actual M3U output, not just the web root — this is the
         # integration that silently breaks when the VPN tunnel drops, and the
         # first thing to check when Jellyfin Live TV goes quiet.
@@ -117,12 +117,14 @@
 
     - Portainer:
         icon: portainer.png
-        # Self-signed cert — the browser warning is expected.
+        # ssh tunnel only, and never behind the gate: docker.sock is root on
+        # the box. Self-signed cert — the browser warning is expected.
         href: https://localhost:9443
-        description: Docker management (holds docker.sock — treat carefully)
+        description: Docker management — needs ssh -L 9443
 
     - Admin panel:
         icon: mdi-tools
+        # ssh tunnel only: it has no login of its own and purges photos for good.
         href: http://localhost:9090
         siteMonitor: http://admin-panel:9090
-        description: Ente purge gauge + expedite actions
+        description: Ente purge gauge + expedite actions — needs ssh -L 9090

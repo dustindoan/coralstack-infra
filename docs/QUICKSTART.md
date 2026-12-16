@@ -26,8 +26,8 @@ so the NUC never needs to be reachable from the public internet.
    OPNsense DDNS for the Phase 1 Proxmox setup). Set **Proxy status: DNS only**
    (grey cloud). The wildcard covers every subdomain Caddy serves, including
    the multiple Ente subdomains (`photos.`, `photos-api.`, `photos-accounts.`,
-   `photos-albums.`, `photos-storage.`) and the `status.` page — no
-   per-subdomain records needed.
+   `photos-albums.`, `photos-storage.`), the `status.` page and the admin names
+   two levels down (`sonarr.admin.`) — no per-subdomain records needed.
 3. Create a **scoped API token** at
    [dash.cloudflare.com/profile/api-tokens](https://dash.cloudflare.com/profile/api-tokens):
    Permissions `Zone → DNS → Edit`, scoped to this zone. Copy it.
@@ -122,7 +122,20 @@ Re-running `setup.sh` is safe — it only fills in missing secrets.
   in `services/vaultwarden/.env`, restart (`docker compose restart vaultwarden`),
   create your account, then flip it back to `false`.
 
-## 6. Wire up SSO
+## 6. Open the admin dashboard
+
+The admin pages sit behind a passkey sign-in that only the `admins` group passes:
+
+1. In Pocket ID, create a group named exactly `admins` and add yourself to it.
+2. Put a Pocket ID API key in `.env` as `POCKET_ID_API_KEY` and re-run `./setup.sh`. It
+   creates the two sign-in clients. Until then the gate restarts in a loop and the pages
+   stay closed.
+3. Open `https://admin.${BASE_DOMAIN}`. Create each linked app's own login the first
+   time you open it, and keep it on.
+
+Rules, fallback and what stays on SSH: [ADMIN_ACCESS.md](ADMIN_ACCESS.md).
+
+## 7. Wire up SSO
 
 See [ONBOARDING.md](ONBOARDING.md) for OIDC client setup in Pocket ID and the
 matching config in Vaultwarden / Jellyfin. Ente onboarding is separate (no OIDC

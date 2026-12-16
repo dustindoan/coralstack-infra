@@ -1,0 +1,14 @@
+# Homepage, the admin dashboard. It sits behind the admin gate and signs in by
+# itself as well: it has no password, and it holds the other services' API keys,
+# so the gate shouldn't be its only lock.
+CLIENT_ID=coralstack-homepage
+CLIENT_NAME="Admin dashboard (Homepage)"
+CALLBACK_URLS=https://admin.${BASE_DOMAIN}/api/auth/callback/homepage-oidc
+PKCE=true
+# Homepage admits anyone Pocket ID lets through, so this line IS its access rule.
+ALLOWED_GROUPS=admins
+GROUP_RESTRICTED=true
+REQUIRES_SERVICE=homepage
+TARGET_ENV=services/homepage/.env
+ID_KEY=HOMEPAGE_OIDC_CLIENT_ID
+SECRET_KEY=HOMEPAGE_OIDC_CLIENT_SECRET

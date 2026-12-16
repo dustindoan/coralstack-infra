@@ -217,3 +217,87 @@ status.{$BASE_DOMAIN} {
 	import tls_cloudflare
 	reverse_proxy uptime-kuma:3001
 }
+
+# ─── Admin names (behind the passkey gate) ───────────────────────────────────
+# Operator tooling, reachable from any browser after ONE Pocket ID sign-in by a
+# member of `admins`. Rules and the list of what may go here:
+# docs/ADMIN_ACCESS.md.
+#
+# EVERY ADMIN NAME LIVES IN THIS ONE BLOCK, and the gate runs before any of
+# them is looked at. A name added below is therefore gated without doing
+# anything, and a name nobody added gets a 404 after signing in. Never give an
+# admin UI a site block of its own: that is how one ends up open.
+#
+# The certificate is a wildcard, so the service names don't appear in the
+# public certificate logs.
+
+# Proxy to an admin app, without the gate's own cookies. An app that is broken
+# into must not be able to collect a sign-in that opens the others.
+(admin_app) {
+	reverse_proxy {args[0]} {
+		header_up Cookie "__Secure-coralstack_admin[^=;]*=[^;]*(; *|$)" ""
+	}
+}
+
+admin.{$BASE_DOMAIN}, *.admin.{$BASE_DOMAIN} {
+	import tls_cloudflare
+
+	# `route` keeps this order as written, gate first.
+	route {
+		# The sign-in itself: start, callback, sign_out. The only paths a
+		# visitor who isn't signed in can reach.
+		handle /oauth2/* {
+			reverse_proxy admin-gate:4180 {
+				header_up X-Real-IP {remote_host}
+				header_up X-Forwarded-Uri {uri}
+			}
+		}
+
+		# The gate. Only a 2xx from it lets the request carry on. With the gate
+		# down this is a 502, so the apps stay closed.
+		forward_auth admin-gate:4180 {
+			uri /oauth2/auth
+			header_up X-Real-IP {remote_host}
+
+			@signed_out status 401
+			handle_response @signed_out {
+				# A page goes to sign in and comes back. Anything else (an app's
+				# own background calls, a script) gets a plain 401: it couldn't
+				# follow a sign-in, and Uptime Kuma checks for exactly this.
+				@page {
+					method GET
+					header Accept *text/html*
+				}
+				redir @page https://admin.{$BASE_DOMAIN}/oauth2/start?rd={scheme}://{host}{http.request.uri_escaped}
+				respond "Sign in at https://admin.{$BASE_DOMAIN}" 401
+			}
+		}
+
+		@homepage host admin.{$BASE_DOMAIN}
+		handle @homepage {
+			import admin_app homepage:3000
+		}
+		@sonarr host sonarr.admin.{$BASE_DOMAIN}
+		handle @sonarr {
+			import admin_app arr-vpn:8989
+		}
+		@radarr host radarr.admin.{$BASE_DOMAIN}
+		handle @radarr {
+			import admin_app arr-vpn:7878
+		}
+		@prowlarr host prowlarr.admin.{$BASE_DOMAIN}
+		handle @prowlarr {
+			import admin_app arr-vpn:9696
+		}
+		@qbit host qbit.admin.{$BASE_DOMAIN}
+		handle @qbit {
+			import admin_app arr-vpn:8090
+		}
+		@dispatcharr host dispatcharr.admin.{$BASE_DOMAIN}
+		handle @dispatcharr {
+			import admin_app dispatcharr-vpn:9191
+		}
+
+		respond "No admin service has this name." 404
+	}
+}

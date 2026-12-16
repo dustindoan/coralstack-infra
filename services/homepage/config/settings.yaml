@@ -21,6 +21,5 @@ color: slate
 # Status dots come from each service's siteMonitor (see services.yaml).
 statusStyle: dot
 
-# No auth of its own — Homepage is loopback-bound and SSH possession is the
-# credential (docs/ADMIN_ACCESS.md). When the Phase 1.5 forward_auth gate lands,
-# that becomes the login instead.
+# Sign-in is set in docker-compose.yml, not here: the passkey gate, then
+# Homepage's own Pocket ID sign-in (docs/ADMIN_ACCESS.md).

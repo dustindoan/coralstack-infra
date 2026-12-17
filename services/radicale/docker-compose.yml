@@ -1,0 +1,29 @@
+# Contacts: Radicale, a CardDAV server. The one copy of everyone's contacts; the
+# phones, the Macs and the web app (services/natel) all read and write it here.
+# It can serve calendars too, when they're wanted. See docs/CONTACTS_CALENDAR.md.
+#
+# Reached at https://dav.${BASE_DOMAIN}. NOT behind the passkey gate and not
+# SSO: phones sign in to a contacts account with a password and can do nothing
+# else. Each device has its own, from services/latchkey, which checks them all.
+#
+# Backed up nightly with the rest of DATA_PATH. Each contact is one .vcf file.
+services:
+  radicale:
+    image: ghcr.io/kozea/radicale:3.9.3
+    container_name: radicale
+    restart: unless-stopped
+    user: "${PUID:-1000}:${PGID:-1000}"
+    environment:
+      TZ: ${TZ}
+    volumes:
+      # The folder, not the file: a single-file bind keeps showing the old file
+      # after git pull replaces it.
+      - ./config:/etc/radicale:ro
+      - ${DATA_PATH:?DATA_PATH must be set — run ./setup.sh}/radicale/collections:/data/collections
+    # Strangers can reach it, so it gets nothing it doesn't need. Caddy, Natel and
+    # latchkey share its network, which has no way out to the internet.
+    read_only: true
+    tmpfs: [/tmp]
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    networks: [contacts]

@@ -58,7 +58,7 @@ this shape today.
 ## The passkey gate
 
 `https://admin.<domain>` is Homepage, and the services it links to are beneath it:
-`sonarr.admin.<domain>`, `radarr.`, `prowlarr.`, `qbit.`, `dispatcharr.`. One Pocket ID
+`sonarr.admin.<domain>`, `radarr.`, `prowlarr.`, `qbit.`, `dispatcharr.`, `contacts.`, `passwords.`. One Pocket ID
 passkey sign-in opens all of them, from any browser, for 24 hours.
 
 How it works: Caddy asks [services/admin-gate](../services/admin-gate/docker-compose.yml)
@@ -216,6 +216,8 @@ This is the authoritative list. Keep in sync with reality.
 | qBittorrent | 8090 | 127.0.0.1 (port published by `arr-vpn` Gluetun sidecar) | `https://qbit.admin.<domain>`; fallback `ssh -L 8090:localhost:8090 coralstack-apps` | `https://qbit.nuc` |
 | Portainer | 9443 | 127.0.0.1 | `ssh -L 9443:localhost:9443 coralstack-apps` → `https://localhost:9443` (self-signed cert warning expected) — **holds docker.sock = root-equivalent on the host**; strictest gate | `https://portainer.nuc` |
 | Homepage (admin front door) | 3000 | 127.0.0.1 | `https://admin.<domain>` — config-as-code in [services/homepage/config](../services/homepage/config). No tunnel fallback: it signs in through Pocket ID itself | `https://home.nuc` |
+| Natel (contacts) | 8080 | container network only | `https://contacts.admin.<domain>`, then a device password. Here while the admin is its only user: [CONTACTS_CALENDAR.md](CONTACTS_CALENDAR.md#signing-in) | (no change) |
+| latchkey (device passwords for contacts) | 8080 | container network only | `https://passwords.admin.<domain>`, signs in with Pocket ID itself too. Its other port, 8081, checks passwords, hears from Pocket ID who has left, and must never be published or routed to: [CONTACTS_CALENDAR.md](CONTACTS_CALENDAR.md#device-passwords-latchkey) | (no change) |
 | CoralStack admin panel | 9090 | 127.0.0.1 | `ssh -L 9090:localhost:9090 coralstack-apps` — **no login of its own**: SSH possession is the credential (loopback rule); cross-site POSTs rejected, actions confirm-gated. See [services/admin-panel](../services/admin-panel/docker-compose.yml), [ENTE_STORAGE.md](ENTE_STORAGE.md) | `https://admin.nuc` |
 | MinIO console (Ente) | 3201 | container network only | `docker compose exec` or `ssh -L 3201:ente-minio:3201 nuc` | (no change — internal only) |
 

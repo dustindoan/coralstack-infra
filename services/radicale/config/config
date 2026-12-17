@@ -1,0 +1,25 @@
+# Radicale reads this when it starts. After editing:
+#   docker compose restart radicale
+
+[auth]
+# Asks latchkey (services/latchkey) about each username and password. Nothing else
+# of OAuth is involved, and Pocket ID isn't asked.
+type = oauth2
+oauth2_token_endpoint = http://latchkey:8081/token
+# Phones like to capitalise the first letter of a username.
+lc_username = True
+
+[rights]
+# Each person sees their own contacts and nobody else's.
+type = owner_only
+
+[storage]
+filesystem_folder = /data/collections
+# Made for each person the first time they sign in, so a phone or Natel has an
+# address book to use without anyone creating one.
+predefined_collections = {"contacts": {"D:displayname": "Contacts", "tag": "VADDRESSBOOK"}}
+
+[web]
+# No web page of its own. Natel is the web app, and a login page here would only
+# be one more thing for strangers to find.
+type = none

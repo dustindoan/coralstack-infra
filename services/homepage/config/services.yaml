@@ -43,6 +43,18 @@
         siteMonitor: http://vaultwarden:80
         description: Password vault (SSO via Pocket ID)
 
+    - Contacts:
+        icon: mdi-contacts
+        href: https://contacts.admin.{{HOMEPAGE_VAR_BASE_DOMAIN}}
+        # The contacts server phones use, not the web app: Homepage isn't on
+        # their network. Refusing a visitor (401) counts as up.
+        siteMonitor: https://dav.{{HOMEPAGE_VAR_BASE_DOMAIN}}/homepage/
+        description: Address book (passkey, then a device password)
+    - Device passwords:
+        icon: mdi-key-variant
+        href: https://passwords.admin.{{HOMEPAGE_VAR_BASE_DOMAIN}}
+        description: Connect a phone or computer to your contacts
+
     - Open WebUI:
         icon: open-webui.png
         href: https://ai.{{HOMEPAGE_VAR_BASE_DOMAIN}}

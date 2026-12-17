@@ -1,0 +1,43 @@
+# Device passwords: latchkey, a password for each phone or computer that uses the
+# contacts (Radicale). People make and remove their own on its page, and Radicale
+# asks it about every sign-in. Its README is the contract; why it exists is in
+# docs/CONTACTS_CALENDAR.md.
+#
+# The page is https://passwords.admin.${BASE_DOMAIN}, behind the passkey gate, and
+# it signs people in with Pocket ID itself, to know whose passwords to show.
+#
+# With this down, nobody's contacts sync until it is back. Nothing is lost.
+#
+# When someone leaves, remove them in Pocket ID. Some minutes later it tells latchkey
+# (SCIM, port 8081 at /scim) and their devices stop working. To end it at once, press
+# Sync now on the client in Pocket ID. docs/CONTACTS_CALENDAR.md has the details.
+services:
+  latchkey:
+    # Built on the box from latchkey's own repo at a pinned tag. Renovate can't see a
+    # git build context, so bumping the tag is a hand edit.
+    build: https://github.com/dustindoan/latchkey.git#v0.1.0
+    image: coralstack/latchkey
+    container_name: latchkey
+    restart: unless-stopped
+    user: "${PUID:-1000}:${PGID:-1000}"
+    # LATCHKEY_SESSION_SECRET, _SCIM_TOKEN, _OIDC_CLIENT_ID and _OIDC_CLIENT_SECRET,
+    # all written by setup.sh. Without one it needs, it stops at once and says which.
+    env_file:
+      - path: .env
+        required: false
+    environment:
+      TZ: ${TZ}
+      LATCHKEY_PUBLIC_URL: https://passwords.admin.${BASE_DOMAIN}
+      LATCHKEY_SERVER: dav.${BASE_DOMAIN}
+      # Reached through Caddy, which answers to this name on the contacts network.
+      LATCHKEY_OIDC_ISSUER: https://id.${BASE_DOMAIN}
+    volumes:
+      # One SQLite file. The nightly backup dumps it (services/backup/backup.sh).
+      - ${DATA_PATH:?DATA_PATH must be set — run ./setup.sh}/latchkey:/data
+    read_only: true
+    tmpfs: [/tmp]
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    # No way out to the internet. Port 8081, the password check, must never be
+    # published or routed to: it answers guesses without Radicale's delay.
+    networks: [contacts, scim]

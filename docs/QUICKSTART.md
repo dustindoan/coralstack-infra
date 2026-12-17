@@ -121,6 +121,10 @@ Re-running `setup.sh` is safe — it only fills in missing secrets.
 - **Vaultwarden:** `https://vault.${BASE_DOMAIN}` — flip `SIGNUPS_ALLOWED=true`
   in `services/vaultwarden/.env`, restart (`docker compose restart vaultwarden`),
   create your account, then flip it back to `false`.
+- **Contacts:** once the admin sign-in below is set up, open
+  `https://passwords.admin.${BASE_DOMAIN}`, add your phone, and enter what it shows as a
+  CardDAV account there ([steps](CONTACTS_CALENDAR.md#stage-f--wire-the-clients)). In a
+  browser your contacts are at `https://contacts.admin.${BASE_DOMAIN}`.
 
 ## 6. Open the admin dashboard
 

@@ -20,3 +20,5 @@ services:
       # at data/pocket-id.db (see services/pocket-id/.env for override).
     volumes:
       - ${DATA_PATH:?DATA_PATH must be set (run ./setup.sh which resolves it to an absolute path)}/pocket-id:/app/data
+    # `scim` as well, to tell latchkey who has left (clients/latchkey.client).
+    networks: [default, scim]

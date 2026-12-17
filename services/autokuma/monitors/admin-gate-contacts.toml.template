@@ -1,0 +1,16 @@
+# Is Contacts still locked? Green ONLY while the passkey gate refuses a visitor who
+# isn't signed in. Red means this name is open, or nothing answered: look now.
+# How the check works: _README.md, "The admin-gate checks".
+type = "keyword"
+# The id from ntfy.toml.template's FILENAME, not its display name.
+notification_name_list = ["ntfy"]
+name = "Admin gate: Contacts is locked"
+url = "https://contacts.admin.${BASE_DOMAIN}"
+headers = '{"Accept": "application/json"}'
+keyword = "Sign in at https://admin.${BASE_DOMAIN}"
+accepted_statuscodes = ["401"]
+max_redirects = 0
+interval = 120
+max_retries = 2
+# An open page never fixes itself, so repeat hourly (30 checks, 120 s apart).
+resend_interval = 30

@@ -56,6 +56,24 @@ typo would otherwise silently produce an empty group and a client that looks
 configured and admits no one — which is the worst of both outcomes. The PUT is
 also skipped when the current set already matches, so a steady state is silent.
 
+## SCIM: telling a service who has left
+
+Pocket ID can tell a service who may still use it, so that removing someone here
+ends their access there too. A declaration asks for it with two lines:
+
+- `SCIM_ENDPOINT`: the address, as Pocket ID reaches it. The two need a network in
+  common (`scim` in the top-level compose file).
+- `SCIM_TOKEN_KEY`: the name of the line in `TARGET_ENV` holding the token the
+  service expects. `setup.sh` has to generate it, with `fill_secret`.
+
+`setup.sh` sends both on every run, once the stack is up, and syncs straight away.
+After that Pocket ID syncs some minutes after a change, and every hour. **Sync now**
+on the client's page in Pocket ID does it at once.
+
+**A client with no allowed groups tells the service that everybody has left.** Check
+what a service does about that before declaring it. latchkey switches people off and
+keeps their passwords, so it can be undone.
+
 ## What this does not manage
 
 **Group membership** — who is in `members` and `admins`. That is the access

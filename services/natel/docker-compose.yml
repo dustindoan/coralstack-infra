@@ -1,0 +1,26 @@
+# Contacts in a browser: Natel, a web app for what's in Radicale. It keeps no
+# contacts itself, so it can be dropped or replaced without losing any.
+# Why this one, and its risks: docs/CONTACTS_CALENDAR.md.
+#
+# Reached at https://contacts.admin.${BASE_DOMAIN}, behind the passkey gate, and
+# then it asks for a username and a device password (services/latchkey).
+#
+# It is young, and it holds that password in memory while someone is signed in.
+# So it gets no way out to the internet, no disk and no published port.
+services:
+  natel:
+    image: ghcr.io/kewindousse/natel:0.8.0
+    container_name: natel
+    restart: unless-stopped
+    environment:
+      TZ: ${TZ}
+      # Plain HTTP, but only across the contacts network.
+      CARDDAV_URL: http://radicale:5232
+      NATEL_HTTPS_ONLY_COOKIE: "true"
+      # Renovate raises new versions. Natel would ask its author's site.
+      NATEL_UPDATE_CHECKS: "false"
+    read_only: true
+    tmpfs: [/tmp]
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    networks: [contacts]

@@ -12,11 +12,13 @@ services:
         required: false
     volumes:
       - ${DATA_PATH:?DATA_PATH must be set — run ./setup.sh}/open-webui:/app/backend/data
-    # Open WebUI keeps every clip it transcribes, with its transcript, in this folder, and /data is
-    # backed up offsite. In memory they go when the container restarts. If it ever fills, dictation
-    # fails until then; 256 MB is hours of compressed speech.
+    # Open WebUI keeps every clip it transcribes, with its transcript, and every reply it reads aloud,
+    # with its text, in these two folders, and /data is backed up offsite. In memory they go when the
+    # container restarts. If one ever fills, that side fails until then; 256 MB is hours of compressed
+    # speech.
     tmpfs:
       - /app/backend/data/cache/audio/transcriptions:size=256m,mode=1777
+      - /app/backend/data/cache/audio/speech:size=256m,mode=1777
     environment:
       # ⚠️  MOST OF THIS BLOCK ONLY APPLIES ON A FIRST RUN. ⚠️
       #
@@ -84,14 +86,20 @@ services:
       # only from the environment. verbatim is English only; without this, a browser set to another
       # locale costs a refused request before the retry.
       WHISPER_LANGUAGE: en
-      # Dictation, through the AI gateway. DEFAULTS ONLY: Open WebUI copies these into its database on
-      # its first start and reads them from there ever after. setup.sh therefore makes a new box's key
-      # before that first start. On a box that has already started, changing them here does nothing:
-      # use Admin Settings → Audio (docs/SPEECH.md). Blank without a key, which means built-in Whisper.
+      # Dictation and reading aloud, through the AI gateway. DEFAULTS ONLY: Open WebUI copies these into
+      # its database on its first start and reads them from there ever after. setup.sh therefore makes a
+      # new box's key before that first start. On a box that has already started, changing them here does
+      # nothing: use Admin Settings → Audio (docs/SPEECH.md). Blank without a key, which means built-in
+      # Whisper, and the browser's own voices for reading aloud.
       AUDIO_STT_ENGINE: ${AI_GATEWAY_KEY:+openai}
       AUDIO_STT_OPENAI_API_BASE_URL: http://new-api:3000/v1
       AUDIO_STT_OPENAI_API_KEY: ${AI_GATEWAY_KEY:-}
       AUDIO_STT_MODEL: ${AI_GATEWAY_KEY:+parakeet-tdt-0.6b-v2}
+      AUDIO_TTS_ENGINE: ${AI_GATEWAY_KEY:+openai}
+      AUDIO_TTS_OPENAI_API_BASE_URL: http://new-api:3000/v1
+      AUDIO_TTS_OPENAI_API_KEY: ${AI_GATEWAY_KEY:-}
+      AUDIO_TTS_MODEL: ${AI_GATEWAY_KEY:+phonon-31m-en}
+      AUDIO_TTS_VOICE: ${AI_GATEWAY_KEY:+hadley}
       # Require login — members sign in via Pocket ID SSO.
       WEBUI_AUTH: "true"
       # Pocket ID OIDC. Login button appears once OAUTH_CLIENT_ID is set in .env.

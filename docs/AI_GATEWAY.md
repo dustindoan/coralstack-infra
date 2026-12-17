@@ -17,7 +17,7 @@ zero-balance and slow-first-byte checks below.
 - the name `ai-gateway.{BASE_DOMAIN}`;
 - a credential belongs to a *member*: they make it under their own Coral account and hand it to an
   app they run. It is never an account for the app;
-- Open WebUI reaches the models through the gateway too, for chat and dictation (see
+- Open WebUI reaches the models through the gateway too, for chat, dictation and reading aloud (see
   [Open WebUI](#open-webui)).
 
 ---
@@ -25,7 +25,7 @@ zero-balance and slow-first-byte checks below.
 ## What and why
 
 Coral serves a chat model (oMLX on the Mac mini, see [MAC_MINI.md](MAC_MINI.md)) and, once it's
-built, speech-to-text (`verbatim` on the NUC, see [SPEECH.md](SPEECH.md)). Both are model servers
+built, speech (`verbatim` on the NUC, see [SPEECH.md](SPEECH.md)). Both are model servers
 of the usual kind: they accept **one fixed key** and expect something in front to issue keys to
 people. Until now Open WebUI has played that part for chat, so Perennial holds an **Open WebUI
 admin key**. That key can read every member's chats and install server-side code.
@@ -49,7 +49,7 @@ prices and top-ups. Coral switches all of that off (see [Settings](#settings-lea
 | --- | --- | --- |
 | Perennial's model-relay | Dustin's own key, made in the console | chat and speech, at `https://ai-gateway.{BASE_DOMAIN}/v1` |
 | Any member's own app | that member's key | the same |
-| Open WebUI | two keys owned by the gateway's admin account, `open-webui` (speech model only) and `open-webui-chat` (the mini's models only) | dictation and chat, at `http://new-api:3000/v1` on the internal network |
+| Open WebUI | two keys owned by the gateway's admin account, `open-webui` (speech models only) and `open-webui-chat` (the mini's models only) | dictation, reading aloud and chat, at `http://new-api:3000/v1` on the internal network |
 
 Browsers reach only the console, for signing in and managing keys.
 
@@ -122,7 +122,7 @@ rerun three checks**, because defaults can move between releases:
 | Channel | Type | Base URL | Key | Models |
 | --- | --- | --- | --- | --- |
 | oMLX | OpenAI | `http://${MAC_MINI_IP}:8000` | `OMLX_API_KEY` | `coral`, `coral-trial` |
-| verbatim | OpenAI | `http://verbatim:8000` | `VERBATIM_API_KEY` | `parakeet-tdt-0.6b-v2` |
+| verbatim | OpenAI | `http://verbatim:8000` | `VERBATIM_API_KEY` | `parakeet-tdt-0.6b-v2`, `phonon-31m-en` |
 
 Channels also live in New API's database, so `setup.sh` reconciles them on every run.
 - **oMLX:** built. It routes two fixed names, both priced at zero: `coral`, the house model, and
@@ -133,7 +133,8 @@ Channels also live in New API's database, so `setup.sh` reconciles them on every
   ([MINI_UPGRADES.md](MINI_UPGRADES.md), "What members see"). The key is the `OMLX_API_KEY` Open
   WebUI already holds.
 - **verbatim:** built, when the box runs `services/verbatim/`. Its key comes from
-  `services/verbatim/.env`; its model name is fixed by `verbatim`'s contract.
+  `services/verbatim/.env`; its models' names, one that hears and one that speaks, are fixed by
+  `verbatim`'s contract.
 
 **What passes through, verified against a stub that recorded every byte:**
 - **Chat:** the forwarded JSON had the same content, streamed or not. In one case the order of
@@ -242,13 +243,13 @@ makes a new key, and root sets up again.
 
 ## Open WebUI
 
-**A new box comes up with both chat and dictation through the gateway.** One that has already started
+**A new box comes up with chat, dictation and reading aloud through the gateway.** One that has already started
 keeps its own settings, so its admin sets them once in the admin pages: audio in
-[SPEECH.md](SPEECH.md#turning-on-dictation), chat below.
+[SPEECH.md](SPEECH.md#turning-on-dictation-and-reading-aloud), chat below.
 
-- **Two keys,** both made by `setup.sh` under the gateway's admin account: `open-webui` for dictation
-  (the speech model only) and `open-webui-chat` for chat (the mini's models only). They are separate so
-  members' model list doesn't offer the speech model. The chat key's limit follows the mini's model list
+- **Two keys,** both made by `setup.sh` under the gateway's admin account: `open-webui` for speech
+  (the speech models only) and `open-webui-chat` for chat (the mini's models only). They are separate so
+  members' model list doesn't offer the speech models. The chat key's limit follows the mini's model list
   on every run.
 - **A new box** starts with them, because Open WebUI copies its settings from the environment on its
   first start. If the mini is down then, it starts talking to the mini directly, and the same settings

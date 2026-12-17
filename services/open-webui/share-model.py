@@ -19,9 +19,10 @@
 # HOW IT SIGNS IN: as the first admin, with a five-minute token signed by the
 # instance's own WEBUI_SECRET_KEY, carrying the same claims as the token Open
 # WebUI makes when it runs a scheduled automation as a user
-# (backend/open_webui/utils/automations.py, v0.13.5). Nothing new is stored and
-# no key is pasted anywhere. If a later version changes what a token must
-# carry, this stops with a warning and the entry can be made by hand.
+# (backend/open_webui/utils/automations.py, v0.13.5, unchanged in v0.14.1).
+# Nothing new is stored and no key is pasted anywhere. If a later version
+# changes what a token must carry, this stops with a warning and the entry can
+# be made by hand.
 #
 # Standard library plus PyJWT, which Open WebUI itself depends on.
 
@@ -73,9 +74,15 @@ def main():
     # nobody has signed in yet, and there is nothing to wait for.
     try:
         db = sqlite3.connect(f"file:{DB}?mode=ro", uri=True)
+        # v0.14.1 dropped auth.active and marks a switched-off account with
+        # user.archived_at instead (migration b475faffe76a). Asking for a column
+        # that is gone is an error, and an error here reads as "nobody has
+        # signed in", so ask for whichever this database has.
+        user_columns = {column[1] for column in db.execute("PRAGMA table_info(user)")}
+        live = "u.archived_at IS NULL" if "archived_at" in user_columns else "a.active"
         row = db.execute(
             "SELECT u.id, a.session_stamp FROM user u JOIN auth a ON a.id = u.id"
-            " WHERE u.role = 'admin' AND a.active ORDER BY u.created_at LIMIT 1"
+            f" WHERE u.role = 'admin' AND {live} ORDER BY u.created_at LIMIT 1"
         ).fetchone()
     except sqlite3.Error:
         row = None

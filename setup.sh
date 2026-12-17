@@ -1015,24 +1015,25 @@ reconcile_new_api() (              # subshell: the .env's vars stay local
 		fi
 	fi
 
-	# Speech, when this box runs it. The model's name is fixed by verbatim's contract.
-	stt_model="parakeet-tdt-0.6b-v2"
+	# Speech, when this box runs it: one model hears and one speaks. Their names are fixed by verbatim's
+	# contract.
+	speech_models="parakeet-tdt-0.6b-v2,phonon-31m-en"
 	verbatim_key="$(grep -E '^VERBATIM_API_KEY=' services/verbatim/.env 2>/dev/null | cut -d= -f2- || true)"
 	if grep -qE '^[[:space:]]*-[[:space:]]*services/verbatim/' docker-compose.yml && [[ -n "$verbatim_key" ]]; then
-		route verbatim "$verbatim_key" "http://verbatim:8000" "$stt_model"
-		# Open WebUI's dictation key, able to call this model only. A new box's
+		route verbatim "$verbatim_key" "http://verbatim:8000" "$speech_models"
+		# Open WebUI's speech key, able to call these models only. A new box's
 		# Open WebUI starts with it; one that has already started needs it pasted
 		# in by hand. docs/SPEECH.md says where.
-		if owui_key open-webui "$stt_model" AI_GATEWAY_KEY; then
+		if owui_key open-webui "$speech_models" AI_GATEWAY_KEY; then
 			if [[ -e "$DATA_PATH/open-webui/webui.db" ]]; then
-				log "New API: made Open WebUI's dictation key. Turn dictation on once, in Admin Settings -> Audio: docs/SPEECH.md, \"Turning on dictation\""
+				log "New API: made Open WebUI's speech key. Turn dictation and reading aloud on once, in Admin Settings -> Audio: docs/SPEECH.md, \"Turning on dictation and reading aloud\""
 			else
-				log "New API: made Open WebUI's dictation key"
+				log "New API: made Open WebUI's speech key"
 			fi
 		fi
 	fi
 
-	# Open WebUI's chat key: the mini's two names only, so the speech model isn't
+	# Open WebUI's chat key: the mini's two names only, so the speech models aren't
 	# in members' model list. Only when the mini's route was made, so a box
 	# without it keeps talking direct.
 	if [[ -n "$omlx_models" ]]; then
@@ -1061,7 +1062,7 @@ if grep -qE '^[[:space:]]*-[[:space:]]*services/new-api/' docker-compose.yml && 
 fi
 if [[ -n "$webui_waits" ]]; then
 	grep -qE '^[[:space:]]*-[[:space:]]*services/verbatim/' docker-compose.yml && ! grep -qE '^AI_GATEWAY_KEY=.' services/open-webui/.env \
-		&& warn "Open WebUI: no gateway key, so it starts with its built-in dictation. Turn the gateway's on by hand later: docs/SPEECH.md"
+		&& warn "Open WebUI: no gateway key, so it starts with its built-in dictation and the browser's voices. Turn the gateway's on by hand later: docs/SPEECH.md"
 	grep -qE '^AI_GATEWAY_CHAT_KEY=.' services/open-webui/.env \
 		|| warn "Open WebUI: no gateway chat key (is the mini up?), so it starts talking to the mini directly. Change it by hand later: docs/AI_GATEWAY.md"
 	docker compose up -d open-webui

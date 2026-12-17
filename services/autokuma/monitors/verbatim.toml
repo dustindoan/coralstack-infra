@@ -2,7 +2,8 @@ type = "http"
 # The id from ntfy.toml.template's FILENAME, not its display name.
 notification_name_list = ["ntfy"]
 name = "Speech-to-text (verbatim)"
-# 200 only once the model has loaded and heard the built-in clip correctly.
+# 200 only once it has heard the built-in clip correctly, and heard its own voice say the right words. If
+# only the voice is down, dictation still works: the answer says which side it is.
 url = "http://verbatim:8000/healthz"
 interval = 60
 max_retries = 2

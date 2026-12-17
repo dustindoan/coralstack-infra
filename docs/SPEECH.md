@@ -1,14 +1,14 @@
-# Speech-to-text: `verbatim` on the NUC, behind the AI gateway
+# Speech, in and out: `verbatim` on the NUC, behind the AI gateway
 
-> **Status (2026-11-30): deployed** on the NUC. Open WebUI's dictation is still to be switched on by
-> hand ([below](#turning-on-dictation)).
-> - `verbatim` is public, tagged `v0.1.1`: <https://github.com/dustindoan/verbatim>.
+> **Status (2026-12-17):** dictation has run on the NUC since 2026-11-30, and Open WebUI uses it.
+> **Reading aloud came with `verbatim` 0.2.0.** On a box whose Open WebUI has already started it is switched
+> on by hand, once ([below](#turning-on-dictation-and-reading-aloud)).
+> - `verbatim` is public, tagged `v0.2.0`: <https://github.com/dustindoan/verbatim>.
 > - `services/verbatim/`, its gateway route and its monitor are in this repo. The gateway itself is
 >   in [AI_GATEWAY.md](AI_GATEWAY.md).
-> - Tested on Dustin's Mac: `verbatim` built from the tag, behind a real New API that `setup.sh`'s
->   step configured. A clip sent the way Open WebUI sends one, and a live session, both came back
->   right. On the box, 2026-11-30: a clip and a live session through the public address. Not tested:
->   Open WebUI itself.
+> - Rehearsed on the NUC 2026-12-17, in containers since removed: `verbatim` built from the tag, a real New
+>   API that the old and then the new `setup.sh` configured, and a new Open WebUI with this repo's settings.
+>   It read text aloud, and dictation wrote the same words back.
 >
 > **Agreed with Dustin:**
 > - **2026-11-27:** images built on the box, as Coral's others are; moving Open WebUI's dictation
@@ -23,11 +23,15 @@
 >     ([below](#realtimestt-tested-2026-11-30));
 >   - dictation moves to the gateway now, and chat later, as its own change.
 
+> - **2026-12-17:** speech stays off the mini, and speaking is part of `verbatim`, not a service of its own;
+>   Phonon speaks, not Pocket TTS.
+
 ## What and why
 
 Coral serves a chat model: Open WebUI on the NUC, in front of oMLX on the Mac mini, at
 `ai.{BASE_DOMAIN}`. It should also hear speech, so that a person can dictate into a chat instead of
-typing on a phone. The first caller is Perennial, which reaches Coral only as an outside model host.
+typing on a phone, and speak, so that a reply can be listened to. The first caller is Perennial, which
+reaches Coral only as an outside model host.
 Open WebUI is the second.
 
 A spike on an M1 Pro's CPU (Perennial's `docs/spikes/dictation.md`) settled the model and the split
@@ -44,6 +48,9 @@ of work:
 **It runs on the NUC's CPU, not on the mini.** The mini's GPU is the chat model's, and the mini sits
 outside the deploy model (see [MAC_MINI.md](MAC_MINI.md)).
 
+**Speaking runs there too,** for the same reason, in the same container and behind the same key
+([below](#reading-aloud)).
+
 ## How callers reach it
 
 ```
@@ -57,10 +64,12 @@ Open WebUI ─────────────(the open-webui key)───�
 - **Members' keys live in New API,** which also routes chat to oMLX. Its sign-in, settings and
   risks are in [AI_GATEWAY.md](AI_GATEWAY.md).
 - **`verbatim` accepts one key**, `VERBATIM_API_KEY`, and only New API holds it. It has no Caddy
-  site and no public name. Only the `coralstack` network reaches it.
+  site and no public name. Only New API and Uptime Kuma reach it, on the internal `coralstack-speech`
+  network.
 - **Whole clip:** `POST https://ai-gateway.{BASE_DOMAIN}/v1/audio/transcriptions`.
 - **Live:** `wss://ai-gateway.{BASE_DOMAIN}/v1/realtime?intent=transcription&model=parakeet-tdt-0.6b-v2`.
   New API picks the model server from `?model=`, so callers must include it.
+- **Speech:** `POST https://ai-gateway.{BASE_DOMAIN}/v1/audio/speech`, with `"model": "phonon-31m-en"`.
 
 *Verified in the 2026-11-29 spike:*
 - New API passed the live socket both ways unchanged, **including `verbatim`'s own `…interim`
@@ -70,14 +79,18 @@ Open WebUI ─────────────(the open-webui key)───�
 
 ## `verbatim`: what callers get (the contract)
 
-**Words as heard. English. No audio kept.** `verbatim`'s own README is the contract: the routes, the
+**Words as heard, and text as written read aloud. English. No audio or text kept.**
+`verbatim`'s own README is the contract: the routes, the
 events, the limits and the error codes. In short:
 - **A whole clip:** `POST /v1/audio/transcriptions`, OpenAI's route and shape.
 - **Live:** `/v1/realtime?intent=transcription&model=parakeet-tdt-0.6b-v2`, modelled on OpenAI's
   Realtime transcription session, plus one event of its own: `…transcription.interim`, the item's
   text so far, which may still change.
 
-**A session is one connection.** Its audio lives only in memory, and only until its words settle.
+- **Speech:** `POST /v1/audio/speech`, OpenAI's route and shape: up to 4,096 characters in, MP3, WAV or
+  PCM out.
+
+**A live session is one connection.** Its audio lives only in memory, and only until its words settle.
 Closing the connection drops all of it, **including a close without a close frame**: New API drops
 the upstream socket that way when its client hangs up.
 
@@ -94,9 +107,34 @@ the upstream socket that way when its client hangs up.
 - **No TLS and no browser key** (OpenAI's `openai-insecure-api-key` subprotocol). The gateway
   terminates TLS, and every caller of the gateway is a server.
 
-`GET /healthz` needs no key. It answers 200 only once the model has loaded and heard a short clip
-built into the image as that clip's expected words. That makes it a data-aware check, not a
-"process is up" check.
+`GET /healthz` needs no key. It answers 200 only once the hearing model has heard a short clip built into
+the image as that clip's expected words, and has heard the voice say a sentence right. That makes it a
+data-aware check, not a "process is up" check. It names each side, because dictation goes on working while
+the voice is down.
+
+## Reading aloud
+
+**Gradium's Phonon 31m** (Apache-2.0) speaks, on one thread of the NUC's CPU. `verbatim`'s README and its
+`spikes/phonon/` hold the comparison with Pocket TTS and Kokoro.
+
+**Speed on the NUC,** measured 2026-12-17:
+- A sentence of 4 to 5 s takes about 1.2 s, and one text is spoken at a time.
+- Dictated words settle in 2.7 s instead of 1.6 s while it speaks without stopping. None are lost.
+- **Through the gateway a clip comes whole.** New API holds it until the last byte, though `verbatim` sends it
+  as it is spoken. Open WebUI asks for a sentence at a time, so a reply starts after about a second; a caller
+  that sends a whole page waits for all of it (7 s for 640 characters).
+
+**It is given words, not figures.** `verbatim` writes numbers out ("190°" becomes "one hundred and ninety
+degrees") and respells a few words, because the voice misreads them and sounds sure of itself.
+
+**The voices.** `hadley` is the default. The gateway doesn't serve `verbatim`'s list of them, so these are the
+names to type:
+- **Everyday:** `alfie`, `brooklyn`, `bryony`, `delia`, `easton`, `edwin`, `elodie-rose`, `everly`, `freya`,
+  `hadley`, `harper`, `hugh`, `imogen`, `juniper`, `lottie`, `maeve`, `marlowe`, `micah`, `miles`, `pippa`,
+  `preston`, `reuben`, `russell`, `spencer`, `sterling`, `teddy`, `tilly`, `toby`, `trevor`, `zoey`.
+- **Characters,** for stories: `azgorath`, `captain-silas-blackwater`, `fairy-godmother`,
+  `fennick-the-young-elf`, `grub-the-ogre`, `master-aldric`, `morwenna-of-the-deep`, `old-mortlake`,
+  `sir-bramwell`, `the-snow-queen`, `the-thing-under-the-stairs`, `vyrmathrax-the-ancient`.
 
 ## Where it runs
 
@@ -141,21 +179,23 @@ measurement.
 - **Built on the box, as Coral's other images are.**
   - Admin-panel, backup, drift, smart, the music images and Caddy all use `build:` plus a
     `coralstack/<name>` tag, with no registry. Here the build context is `verbatim`'s repo at a
-    pinned tag: `build: https://github.com/dustindoan/verbatim.git#v0.1.1`, image
+    pinned tag: `build: https://github.com/dustindoan/verbatim.git#v0.2.0`, image
     `coralstack/verbatim`.
   - `setup.sh` already builds with `--build` and `BUILDX_NO_DEFAULT_ATTESTATIONS=1`.
   - The repo is public, as Coral is, so any box can build it without a key.
   - **Bumping the tag in Coral is a hand edit.** Renovate can't see a git build context. It
     watches the module's own dependencies in the module's repo.
-- **The model's weights are baked into the image at build time,** from a pinned Hugging Face
-  revision with its sha256 checked.
+- **Both models and the voices are baked into the image at build time,** from pinned Hugging Face
+  revisions with each sha256 checked.
   - A start needs no network, every box runs the same bytes, and the revision is a reviewed change.
   - **It contacts nothing at run time.** onnxruntime sends usage telemetry to Microsoft unless told not
     to, and v0.1.0 did, until the first deployment's traffic was watched. v0.1.1 switches it off, and
     was measured at zero outside connections.
-  - About 1 GB unpacked, of which 633 MB is weights. Docker shows 1.7 GB, because it counts the
-    compressed copy too. Measured on the box on 2026-11-30.
-  - **The first build needs the network** and takes several minutes. Later runs rebuild from cache,
+  - Docker shows 1.87 GB, because it counts the compressed copy too. The weights are 663 MB to hear and 75 MB
+    to speak.
+  - **v0.1.1 can no longer be built from scratch:** the model revision it pins is gone from Hugging Face.
+    v0.2.0 pins one that exists, with the same files. So keep the old image as long as it may be wanted back.
+  - **The first build needs the network** and takes about two minutes on the NUC. Later runs rebuild from cache,
     but still ask GitHub what the tag points to, so `setup.sh` needs GitHub to be reachable.
 - **The container:**
   - `services/verbatim/`, container name `verbatim`.
@@ -173,36 +213,40 @@ measurement.
   - An AutoKuma monitor on `http://verbatim:8000/healthz` over the internal network. AutoKuma
     creates monitors without alerts, so the ntfy channel is attached by hand.
 
-### Turning on dictation
+### Turning on dictation and reading aloud
 
-**A new box comes up with dictation on.** The compose file holds the settings as defaults, and
-`setup.sh` makes the gateway key before Open WebUI's first start, because Open WebUI 0.12 copies its
-settings from the environment into its own database then, and reads them from there ever after.
+**A new box comes up with both on.** The compose file holds the settings as defaults, and `setup.sh` makes
+the gateway key before Open WebUI's first start, because Open WebUI copies its settings from the environment
+into its own database then, and reads them from there ever after.
 
-**A box whose Open WebUI has already started: by hand, once.** Its database already holds its own
-values, so the environment is ignored without an error. Coral doesn't write to another app's
-database, so these four are set in the speech-to-text part of **Admin Settings → Audio**, after
-`setup.sh` has run. The same goes for changing them later:
+**A box whose Open WebUI has already started: by hand, once.** Its database already holds its own values, so
+the environment is ignored without an error. Coral doesn't write to another app's database, so these are set
+in **Admin Settings → Audio**, after `setup.sh` has run. The same goes for changing them later:
 
-| Field | Value |
-| --- | --- |
-| Engine | OpenAI |
-| API base URL | `http://new-api:3000/v1` |
-| API key | `AI_GATEWAY_KEY` in `services/open-webui/.env` |
-| Model | `parakeet-tdt-0.6b-v2` |
+| Field | Speech-to-text | Text-to-speech |
+| --- | --- | --- |
+| Engine | OpenAI | OpenAI |
+| API base URL | `http://new-api:3000/v1` | `http://new-api:3000/v1` |
+| API key | `AI_GATEWAY_KEY` in `services/open-webui/.env` | the same key |
+| Model | `parakeet-tdt-0.6b-v2` | `phonon-31m-en` |
+| Voice | | `hadley`, or another [from the list](#reading-aloud) |
 
 - **`AI_GATEWAY_KEY`** is made by `setup.sh` in New API, under the admin account, as `open-webui`. It
-  can call this model and nothing else (*tested*: a chat model is refused).
+  can call these two models and nothing else (*tested*: a chat model is refused).
+- **Type the voice's name.** The list Open WebUI offers is OpenAI's (`alloy`, `echo` and so on), because the
+  gateway has none to give it, and `verbatim` refuses those. A member can type another name for themselves in
+  their own audio settings.
+- **Leave the response splitting on punctuation.** A reply then starts after its first sentence is spoken.
 - **`WHISPER_LANGUAGE: en`** is the one setting that does come from the environment. Without it, a
   browser set to `en-US` gets a refused first request before Open WebUI retries without a language.
-- **To undo:** set the engine back to Whisper (Local). Chat isn't affected.
+- **To undo:** set the engines back to Whisper (Local) and Web API. Chat isn't affected.
 
-**Open WebUI keeps every clip it transcribes,** with its transcript, in
-`/app/backend/data/cache/audio/transcriptions`, under the folder that is backed up offsite. A `tmpfs`
-is mounted over it, so they go when the container restarts. On 2026-11-30 the folder didn't exist:
-nobody had dictated. A full `tmpfs` (256 MB) fails dictation until the container restarts.
+**Open WebUI keeps every clip it transcribes,** with its transcript, and every sentence it reads aloud, with
+its text, in `/app/backend/data/cache/audio`, under the folder that is backed up offsite. A `tmpfs` is mounted
+over each of the two folders, so they go when the container restarts. A full one (256 MB) fails that side
+until then. Until it goes, asking for the same sentence in the same voice again is instant.
 
-## The model
+## The model that hears
 
 **Parakeet TDT 0.6B v2, int8** (onnx-asr's `nemo-parakeet-tdt-0.6b-v2`, `quantization="int8"`), on
 onnxruntime's CPU execution provider. It's licensed CC-BY-4.0: attribution goes in the module's
@@ -256,14 +300,15 @@ Nice outside". `verbatim` shares the idea, with a shorter pause only when the it
 
 | Module | Its one concern | Owns | Calls | Exposes |
 | --- | --- | --- | --- | --- |
-| **`verbatim`** (repo `dustindoan/verbatim`, public, `v0.1.1`) | Hearing speech and returning the words as heard | The model and its pinned revision; finding pauses and settling words; its key and its global limits; its image | Nothing at run time (the weights are in the image) | `POST /v1/audio/transcriptions`, `GET /v1/models`, `WS /v1/realtime?intent=transcription`, `GET /healthz`; a Dockerfile Coral builds |
+| **`verbatim`** (repo `dustindoan/verbatim`, public, `v0.2.0`) | Speech and text, each turned into the other | Both models, the voices and their pinned revisions; finding pauses and settling words; saying numbers right; its key and its global limits; its image | Nothing at run time (the weights are in the image) | `POST /v1/audio/transcriptions`, `WS /v1/realtime?intent=transcription`, `POST /v1/audio/speech`, `GET /v1/audio/voices`, `GET /v1/models`, `GET /healthz`; a Dockerfile Coral builds |
 | **New API** (third-party, run by Coral; see [AI_GATEWAY.md](AI_GATEWAY.md)) | Members' keys, and routing to the model servers | Members' accounts and keys; its channels; its SQLite | `verbatim` and oMLX, with their keys | `https://ai-gateway.{BASE_DOMAIN}`: console, `/v1/*` |
-| **Coral** (this repo) | Running both on the NUC | `services/verbatim/` (the build pinned to a tag, CPU and memory caps); `services/new-api/`; `VERBATIM_API_KEY` from `setup.sh`; Caddy's `ai-gateway.` site; the Pocket ID client; Open WebUI's dictation settings and its `tmpfs`; the Kuma monitors; this doc and [AI_GATEWAY.md](AI_GATEWAY.md) | `verbatim`'s repo, at build time | `https://ai-gateway.{BASE_DOMAIN}` |
+| **Coral** (this repo) | Running both on the NUC | `services/verbatim/` (the build pinned to a tag, CPU and memory caps); `services/new-api/`; `VERBATIM_API_KEY` from `setup.sh`; Caddy's `ai-gateway.` site; the Pocket ID client; Open WebUI's speech settings and its two `tmpfs`; the Kuma monitors; this doc and [AI_GATEWAY.md](AI_GATEWAY.md) | `verbatim`'s repo, at build time | `https://ai-gateway.{BASE_DOMAIN}` |
 | *Perennial's model-relay, web-chat, assistant-ui* (theirs; not built here) | Relaying for signed-in people, and the mic button | Their side of the stream; who is asking; Dustin's New API key | `ai-gateway.{BASE_DOMAIN}` | — |
 
 `verbatim` is Python, as the spike is: onnx-asr is a Python library. Its server is Starlette on
 uvicorn, for native WebSockets, with inference in a thread pool (onnxruntime releases the GIL). It is
-1,259 lines, under the 1,500-line line.
+about 1,990 lines, past the 1,500-line line; speaking is kept apart inside it (`src/verbatim/speak/`), so it
+could be split out.
 
 ## Why build `verbatim` rather than run LocalAI or Speaches
 
@@ -417,7 +462,7 @@ the same clips also checks that int8 on AVX2 hears what int8 on the Mac heard.
 | Atoll's ping from the Proxmox host (avg / max) | 0.15 / 0.26 ms | 0.24 / 3.1 ms |
 
 **Text:** v2 on the NUC wrote the same words as v2 on the Mac, but for one comma. int8 on AVX2 hears
-what int8 on Apple's CPU heard. (v3 didn't hold up as well; see [The model](#the-model).)
+what int8 on Apple's CPU heard. (v3 didn't hold up as well; see [The model that hears](#the-model-that-hears).)
 
 **Not measured:**
 

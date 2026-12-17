@@ -1,0 +1,11 @@
+type = "http"
+# The id from ntfy.toml.template's FILENAME, not its display name.
+notification_name_list = ["ntfy"]
+name = "Leavers lose access (latchkey sync)"
+# 200 while Pocket ID still tells latchkey who has left. 503 when it hasn't for three hours, or when it has
+# said that everybody left. Nobody's contacts stop because of the first; the second stops them all.
+# The answer's text says which: docker exec uptime-kuma curl -s http://latchkey:8081/healthz/sync
+url = "http://latchkey:8081/healthz/sync"
+interval = 300
+max_retries = 1
+accepted_statuscodes = ["200-299"]

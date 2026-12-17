@@ -83,6 +83,9 @@
 		respond `{"m.homeserver": {"base_url": "https://matrix.{$BASE_DOMAIN}"}, "org.matrix.msc2965.authentication": {"issuer": "https://auth.{$BASE_DOMAIN}/", "account": "https://auth.{$BASE_DOMAIN}/account"}}` 200
 	}
 
+	# Lets a phone find the contacts server from the bare domain.
+	redir /.well-known/carddav https://dav.{$BASE_DOMAIN}/ 301
+
 	handle {
 		respond "CoralStack — you're connected. Services: id, vault, photos, media, ai, chat." 200
 	}
@@ -208,6 +211,22 @@ ai-gateway.{$BASE_DOMAIN} {
 	reverse_proxy new-api:3000
 }
 
+# ─── Contacts (Radicale, CardDAV) ────────────────────────────────────────────
+# For phones and computers, which can only sign in with a password, so it can't
+# go behind the passkey gate. The web app for the same contacts does: it is
+# contacts.admin, below. See docs/CONTACTS_CALENDAR.md.
+dav.{$BASE_DOMAIN} {
+	import tls_cloudflare
+
+	# Is latchkey, which checks the passwords, able to answer? Without this, its
+	# being down reaches a phone as "wrong password" instead of "unavailable".
+	# It lets nobody in: Radicale still checks every request.
+	forward_auth latchkey:8081 {
+		uri /healthz
+	}
+	reverse_proxy radicale:5232
+}
+
 # ─── Uptime Kuma (monitoring + public status page) ───────────────────────────
 # Public status page + login-gated admin dashboard (Kuma's own auth). This is
 # the independent "is it actually down?" page members can check when a cached
@@ -296,6 +315,14 @@ admin.{$BASE_DOMAIN}, *.admin.{$BASE_DOMAIN} {
 		@dispatcharr host dispatcharr.admin.{$BASE_DOMAIN}
 		handle @dispatcharr {
 			import admin_app dispatcharr-vpn:9191
+		}
+		@contacts host contacts.admin.{$BASE_DOMAIN}
+		handle @contacts {
+			import admin_app natel:8080
+		}
+		@passwords host passwords.admin.{$BASE_DOMAIN}
+		handle @passwords {
+			import admin_app latchkey:8080
 		}
 
 		respond "No admin service has this name." 404

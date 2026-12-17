@@ -121,6 +121,8 @@ mkdir -p \
 	"$DATA_PATH/open-webui" \
 	"$DATA_PATH/new-api" \
 	"$DATA_PATH/uptime-kuma" \
+	"$DATA_PATH/radicale/collections" \
+	"$DATA_PATH/latchkey" \
 	"$DATA_PATH/backup/staging" "$DATA_PATH/backup/cache" \
 	"$BACKUP_REPO_PATH"
 
@@ -340,6 +342,7 @@ init_service_env autokuma
 init_service_env drift
 init_service_env new-api
 init_service_env verbatim
+init_service_env latchkey
 
 fill_secret services/pocket-id/.env   ENCRYPTION_KEY      "$(gen_hex)"
 fill_secret services/vaultwarden/.env ADMIN_TOKEN         "$(gen_base64)"
@@ -349,6 +352,8 @@ fill_secret services/new-api/.env     CRYPTO_SECRET         "$(gen_hex)"
 fill_secret services/new-api/.env     NEW_API_ROOT_PASSWORD "$(gen_hex)"
 fill_secret services/verbatim/.env    VERBATIM_API_KEY      "$(gen_hex)"
 fill_secret services/homepage/.env    HOMEPAGE_AUTH_SECRET  "$(gen_hex)"
+fill_secret services/latchkey/.env    LATCHKEY_SESSION_SECRET "$(gen_hex)"
+fill_secret services/latchkey/.env    LATCHKEY_SCIM_TOKEN   "$(gen_hex)"
 # oauth2-proxy takes exactly 16, 24 or 32 bytes, as URL-safe base64.
 fill_secret services/admin-gate/.env  OAUTH2_PROXY_COOKIE_SECRET "$(openssl rand -base64 32 | tr '+/' '-_')"
 
@@ -813,6 +818,52 @@ if [[ -n "$caddy_new$kuma_new" ]]; then
 			&& docker compose restart autokuma >/dev/null 2>&1 || true
 		log "  AutoKuma restarted"
 	fi
+fi
+
+# ─── SCIM: Pocket ID tells a service who has left ────────────────────────────
+# For each declared client with a SCIM_ENDPOINT (services/pocket-id/clients/).
+# After the stack is up, because it ends with a sync. Sent on every run: the
+# same settings again change nothing.
+connect_scim() (                  # subshell: the declaration's vars stay local
+	# shellcheck disable=SC1090
+	. "$1"
+	[[ -n "${SCIM_ENDPOINT:-}" ]] || return 0
+	docker compose ps --services 2>/dev/null | grep -qx "$REQUIRES_SERVICE" || return 0
+	token="$(grep -E "^${SCIM_TOKEN_KEY}=" "$TARGET_ENV" | cut -d= -f2- || true)"
+	if [[ -z "$token" ]]; then
+		warn "SCIM: no $SCIM_TOKEN_KEY in $TARGET_ENV, so Pocket ID can't tell $CLIENT_NAME who has left"
+		return 0
+	fi
+	# Pocket ID may have been recreated a moment ago.
+	for _ in $(seq 1 30); do
+		curl -sf -m 2 -o /dev/null "$POCKET_ID_API/healthz" && break
+		sleep 2
+	done
+	provider="$(jq -n --arg e "$SCIM_ENDPOINT" --arg t "$token" --arg c "$CLIENT_ID" '{endpoint:$e, token:$t, oidcClientId:$c}')"
+	id="$(pid_api GET "/api/oidc/clients/$CLIENT_ID/scim-service-provider" | jq -r '.id // empty' || true)"
+	if [[ -n "$id" ]]; then
+		id="$(pid_api PUT "/api/scim/service-provider/$id" "$provider" | jq -r '.id // empty' || true)"
+	else
+		id="$(pid_api POST /api/scim/service-provider "$provider" | jq -r '.id // empty' || true)"
+		[[ -z "$id" ]] || log "SCIM: Pocket ID now tells $CLIENT_NAME who has left"
+	fi
+	if [[ -z "$id" ]]; then
+		warn "SCIM: Pocket ID did not take the settings for $CLIENT_NAME. People who leave keep their access to it until this works."
+		return 0
+	fi
+	for _ in $(seq 1 5); do
+		code="$(curl -sS -m 30 -o /dev/null -w '%{http_code}' -X POST -H "X-API-KEY: $POCKET_ID_API_KEY" \
+			"$POCKET_ID_API/api/scim/service-provider/$id/sync" 2>/dev/null || true)"
+		[[ "$code" != 2* ]] || return 0
+		sleep 3
+	done
+	warn "SCIM: the sync with $CLIENT_NAME failed (HTTP $code). Pocket ID tries again every hour; see: docker logs pocket-id"
+)
+
+if [[ -n "${POCKET_ID_API_KEY:-}" ]]; then
+	for decl in services/pocket-id/clients/*.client; do
+		connect_scim "$decl"
+	done
 fi
 
 # ─── New API (the AI gateway): first-run claim, settings, model routes ───────

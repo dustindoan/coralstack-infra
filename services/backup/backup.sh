@@ -72,6 +72,10 @@ fi
 # New API (the AI gateway) — members' accounts and keys, and its usage log.
 sqlite_backup /data/new-api/new-api.db "$DB_DIR/new-api.sqlite" "New API"
 
+# latchkey — each device's contacts password (hashed). Without it, every phone
+# would need a new one. The contacts themselves are files under /data/radicale.
+sqlite_backup /data/latchkey/latchkey.db "$DB_DIR/latchkey.sqlite" "latchkey"
+
 # Uptime Kuma — the monitor set, notification channels and status page live
 # ONLY in this database. There is no config-as-code path for any of it (see
 # docs/MONITORING.md), so it is hand-built configuration with no other source

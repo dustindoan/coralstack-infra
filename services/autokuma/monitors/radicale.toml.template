@@ -1,0 +1,13 @@
+# The contacts server, the way a phone reaches it: through Caddy, on its public
+# name. 401 only. That is Radicale up AND still asking for a password; a 200 or a
+# redirect would mean it isn't asking. A 502 or 503 can also be latchkey, which checks
+# the passwords: Caddy asks it first (dav. in caddy/Caddyfile).
+type = "http"
+# The id from ntfy.toml.template's FILENAME, not its display name.
+notification_name_list = ["ntfy"]
+name = "Contacts (Radicale)"
+url = "https://dav.${BASE_DOMAIN}/uptime-kuma/"
+accepted_statuscodes = ["401"]
+max_redirects = 0
+interval = 60
+max_retries = 2

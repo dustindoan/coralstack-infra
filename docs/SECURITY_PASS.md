@@ -132,9 +132,10 @@ no gate in front, on purpose: each one authenticates by itself.
 | `photos-storage.` | MinIO | AWS SigV4 presigned URLs only (museum-issued). |
 | `media.` | Jellyfin | Own login + SSO-Auth plugin. |
 | `ai.` | Open WebUI | Own login, OIDC via Pocket ID. |
+| `dav.` | Radicale (contacts) | A device password, and nothing else: phones can't do a passkey sign-in here. Each device has its own, generated and never chosen, made behind the passkey (latchkey). No lockout, only a delay on wrong ones. Removing someone from Pocket ID ends theirs some minutes later (SCIM), or at once with **Sync now**, and a monitor watches that this keeps working: [CONTACTS_CALENDAR.md §3](CONTACTS_CALENDAR.md#device-passwords-latchkey). |
 | `status.` | Uptime Kuma | Status page public **by design**; admin UI behind Kuma's own login. Was unauthenticated until claimed — see [SEC-2](#sec-2-medium--unclaimed-first-run-setup-wizard-on-a-public-vhost). No native SSO exists for it (see [ADMIN_ACCESS](ADMIN_ACCESS.md#uptime-kuma-and-the-gate)). |
 | `admin.` | Homepage | The gate (`admins` only), then its own Pocket ID sign-in. |
-| `sonarr.` `radarr.` `prowlarr.` `qbit.` `dispatcharr.` under `admin.` | The download stack, Dispatcharr | The gate (`admins` only), then each app's own login. Anything else under `admin.` is a 404 behind the gate. |
+| `sonarr.` `radarr.` `prowlarr.` `qbit.` `dispatcharr.` `contacts.` `passwords.` under `admin.` | The download stack, Dispatcharr, Natel, latchkey | The gate (`admins` only), then each app's own login. Anything else under `admin.` is a 404 behind the gate. |
 | *(none)* | Portainer, admin panel | **Not exposed via Caddy** — loopback only, over SSH. |
 
 **Assessment:** acceptable for launch. No service is exposed without

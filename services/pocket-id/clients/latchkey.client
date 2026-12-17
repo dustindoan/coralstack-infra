@@ -1,0 +1,17 @@
+# Device passwords for contacts (latchkey). Its page sits behind the admin gate
+# and signs in by itself as well, to know whose passwords to show.
+CLIENT_ID=coralstack-latchkey
+CLIENT_NAME="Device passwords"
+CALLBACK_URLS=https://passwords.admin.${BASE_DOMAIN}/auth/callback
+PKCE=true
+# latchkey admits anyone Pocket ID lets through, so this line IS its access rule.
+# admins while the page is behind the admin gate, which admits nobody else.
+ALLOWED_GROUPS=admins
+GROUP_RESTRICTED=true
+REQUIRES_SERVICE=latchkey
+TARGET_ENV=services/latchkey/.env
+ID_KEY=LATCHKEY_OIDC_CLIENT_ID
+SECRET_KEY=LATCHKEY_OIDC_CLIENT_SECRET
+# Pocket ID tells it who has left, too. The token is in TARGET_ENV, under this name.
+SCIM_ENDPOINT=http://latchkey:8081/scim
+SCIM_TOKEN_KEY=LATCHKEY_SCIM_TOKEN

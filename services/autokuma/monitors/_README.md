@@ -14,7 +14,7 @@ Full property reference: <https://autokuma.bigboot.dev/dev/>
 
 ## The admin-gate checks
 
-Six files, `admin-gate-*.toml.template`, one per name behind
+Eight files, `admin-gate-*.toml.template`, one per name behind
 [the passkey gate](../../../docs/ADMIN_ACCESS.md#the-passkey-gate). They are the reverse
 of a normal check: green means the visitor was **refused**. Each one asks for the page
 without signing in and needs two things back, a 401 and the sentence only the gate's
@@ -22,8 +22,10 @@ block in `caddy/Caddyfile` sends. An app answering for itself has neither, not e
 its own login page. The `Accept` header matters: asked for HTML, Caddy would redirect to
 the sign-in instead.
 
-Tested 2026-12-15 on Kuma 2.5.12 in a throwaway stack: all six green with the gate, and
-Sonarr and qBittorrent red once each was given a site block without it.
+Tested 2026-12-15 on Kuma 2.5.12 in a throwaway stack: the first six green with the
+gate, and Sonarr and qBittorrent red once each was given a site block without it. Contacts
+was added and seen green on 2026-12-16. Device passwords, the eighth, hasn't been run in Kuma
+yet. Asked with curl, it gives the 401 and the sentence.
 
 They resolve to Caddy inside the Docker network, so they prove the gate is in place, not
 that the pages are reachable from outside.

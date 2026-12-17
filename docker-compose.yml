@@ -14,6 +14,9 @@ include:
   - services/portainer/docker-compose.yml
   - services/admin-gate/docker-compose.yml
   - services/homepage/docker-compose.yml
+  - services/radicale/docker-compose.yml
+  - services/latchkey/docker-compose.yml
+  - services/natel/docker-compose.yml
   - services/open-webui/docker-compose.yml
   - services/new-api/docker-compose.yml
   - services/verbatim/docker-compose.yml
@@ -37,6 +40,14 @@ networks:
   # nothing from outside. New API and Uptime Kuma are on both, to reach it. See docs/SPEECH.md.
   speech:
     name: coralstack-speech
+    internal: true
+  # No way out either. Radicale, Natel and latchkey are on this one alone; Caddy is on both, to reach them.
+  contacts:
+    name: coralstack-contacts
+    internal: true
+  # Pocket ID tells latchkey here who has left (SCIM), and Uptime Kuma watches that it still does.
+  scim:
+    name: coralstack-scim
     internal: true
 
 services:
@@ -122,6 +133,7 @@ services:
           - chat.${BASE_DOMAIN}
           - auth.${BASE_DOMAIN}
           - matrix.${BASE_DOMAIN}
+          - dav.${BASE_DOMAIN}
           # The admin names, all behind the passkey gate. Uptime Kuma resolves
           # them here to check that each one still refuses a visitor.
           - admin.${BASE_DOMAIN}
@@ -130,3 +142,9 @@ services:
           - prowlarr.admin.${BASE_DOMAIN}
           - qbit.admin.${BASE_DOMAIN}
           - dispatcharr.admin.${BASE_DOMAIN}
+          - contacts.admin.${BASE_DOMAIN}
+          - passwords.admin.${BASE_DOMAIN}
+      contacts:
+        aliases:
+          # latchkey signs people in with Pocket ID, and has no other way to reach it.
+          - id.${BASE_DOMAIN}

@@ -28,6 +28,8 @@ custom image — `restic` + `rclone`, scheduled by `supercronic`. Each night it:
    - **Pocket ID** — SQLite online `.backup` → `pocket-id.sqlite`.
    - **New API** (the AI gateway: members' accounts and keys) — SQLite online
      `.backup` → `new-api.sqlite`.
+   - **latchkey** (device passwords for contacts, hashed) — SQLite online
+     `.backup` → `latchkey.sqlite`.
 2. **Runs `restic backup` as two tagged snapshot streams** (same repo,
    separate retention — see [Schedule & retention](#schedule--retention)):
    - **`data` stream** — `/staging` (the fresh, consistent DB dumps), `/data`
@@ -50,6 +52,7 @@ restore source.
 | Ente Postgres + photo blobs (MinIO) | The irreplaceable data. Always backed up. |
 | Vaultwarden DB + attachments/sends/keys | Vaults are E2E-encrypted regardless. |
 | Pocket ID DB + config | Identity provider. |
+| Contacts (Radicale) | One `.vcf` file per contact, so no dump step. A restore is copying files back. |
 | Uptime Kuma DB | The monitor set, notification channels and status page — hand-built config with **no config-as-code path**, so this database is its only source of truth. |
 | All other service configs under `${DATA_PATH}` | Jellyfin/Dispatcharr/Open WebUI settings, Caddy data, etc. |
 | The compose tree (`/config`), incl. gitignored `services/*/.env` | The hand-created secret files exist **only on this host** — without them a rebuild means re-deriving every service secret while Vaultwarden (which holds them) is itself down. |

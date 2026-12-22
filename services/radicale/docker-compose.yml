@@ -9,7 +9,7 @@
 # Backed up nightly with the rest of DATA_PATH. Each contact is one .vcf file.
 services:
   radicale:
-    image: ghcr.io/kozea/radicale:3.9.3
+    image: ghcr.io/kozea/radicale:3.9.4
     container_name: radicale
     restart: unless-stopped
     user: "${PUID:-1000}:${PGID:-1000}"
